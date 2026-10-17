@@ -16,6 +16,12 @@ from fastapi import FastAPI, Depends, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 
+import sys
+import os
+_DIR = os.path.dirname(os.path.abspath(__file__))
+if _DIR not in sys.path:
+    sys.path.insert(0, _DIR)
+
 from database import get_db, init_db
 from models import (
     Party,
@@ -706,3 +712,9 @@ def sync_data(request: SyncRequest, db: Session = Depends(get_db)):
     """
     service = SyncService(db)
     return service.sync(request)
+
+
+if __name__ == "__main__":
+    import uvicorn
+    port = int(os.environ.get("PORT", 8093))
+    uvicorn.run(app, host="0.0.0.0", port=port)
