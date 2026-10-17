@@ -65,7 +65,10 @@ app.add_middleware(
 )
 
 
+from fastapi.responses import HTMLResponse
+
 @app.get("/api/health", tags=["Health"])
+@app.get("/health", tags=["Health"])
 def health_check():
     """Health check endpoint."""
     return {
@@ -73,6 +76,143 @@ def health_check():
         "service": "forgesteel-central-db",
         "timestamp": utc_now().isoformat(),
     }
+
+
+@app.get("/", response_class=HTMLResponse, tags=["Web UI"])
+def serve_forgesteel_dashboard(db: Session = Depends(get_db)):
+    party = db.query(Party).filter(Party.name == "The Sovereign Vanguard").first()
+    heroes = db.query(Hero).filter(Hero.is_deleted == False).all()
+    retainers = db.query(Retainer).filter(Retainer.is_deleted == False).all()
+    assignments = db.query(HeroRetainerAssignment).all()
+
+    # Map hero assignments
+    hero_ret_map = {}
+    for a in assignments:
+        hero_ret_map.setdefault(a.hero_id, []).append(a.retainer_id)
+
+    heroes_html = ""
+    for h in heroes:
+        assigned_ret_ids = hero_ret_map.get(h.id, [])
+        assigned_rets = [r.name for r in retainers if r.id in assigned_ret_ids]
+        assigned_str = ", ".join(assigned_rets) if assigned_rets else "None"
+
+        st = h.stats or {}
+        heroes_html += f'''
+        <div style="background: #141b2d; border: 1px solid #23314d; border-radius: 12px; padding: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.25);">
+            <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px;">
+                <div>
+                    <h3 style="font-size: 18px; font-weight: 700; color: #fff;">{h.name}</h3>
+                    <div style="font-size: 12px; color: #94a3b8;">Level {h.level} {h.ancestry} {h.hero_class} &bull; Player: <strong>@{h.user_id}</strong></div>
+                </div>
+                <span style="background: rgba(59,130,246,0.15); border: 1px solid #3b82f6; color: #93c5fd; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700;">{h.victories} Victories</span>
+            </div>
+
+            <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 14px 0; text-align: center;">
+                <div style="background: rgba(255,255,255,0.04); padding: 6px; border-radius: 6px;"><div style="font-size:10px; color:#94a3b8;">MGT</div><div style="font-weight:700; color:#fff;">+{st.get('might', 0)}</div></div>
+                <div style="background: rgba(255,255,255,0.04); padding: 6px; border-radius: 6px;"><div style="font-size:10px; color:#94a3b8;">AGI</div><div style="font-weight:700; color:#fff;">+{st.get('agility', 0)}</div></div>
+                <div style="background: rgba(255,255,255,0.04); padding: 6px; border-radius: 6px;"><div style="font-size:10px; color:#94a3b8;">REA</div><div style="font-weight:700; color:#fff;">+{st.get('reason', 0)}</div></div>
+                <div style="background: rgba(255,255,255,0.04); padding: 6px; border-radius: 6px;"><div style="font-size:10px; color:#94a3b8;">INT</div><div style="font-weight:700; color:#fff;">+{st.get('intuition', 0)}</div></div>
+                <div style="background: rgba(255,255,255,0.04); padding: 6px; border-radius: 6px;"><div style="font-size:10px; color:#94a3b8;">PRE</div><div style="font-weight:700; color:#fff;">+{st.get('presence', 0)}</div></div>
+            </div>
+
+            <div style="display: flex; gap: 10px; font-size: 12px; margin-bottom: 12px;">
+                <span style="color: #34d399; font-weight: 600;"><i class="fa-solid fa-heart"></i> Stamina: {h.stamina_current} / {h.stamina_max}</span>
+                <span style="color: #38bdf8; font-weight: 600;"><i class="fa-solid fa-shield-halved"></i> Recoveries: {h.recoveries_current} / {h.recoveries_max}</span>
+                <span style="color: #fbbf24;"><i class="fa-solid fa-person-running"></i> Speed: {h.speed}</span>
+            </div>
+
+            <div style="background: rgba(0,0,0,0.25); padding: 8px 12px; border-radius: 6px; font-size: 11px;">
+                <span style="color: #94a3b8;">Accompanying Retainers:</span> <strong style="color: #c4b5fd;">{assigned_str}</strong>
+            </div>
+        </div>
+        '''
+
+    retainers_html = ""
+    for r in retainers:
+        st = r.stats or {}
+        abils = r.abilities or []
+        abil_items = "".join([f'<div style="font-size:11px; margin-top:4px;"><strong style="color:#fbbf24;">{a.get("name")}:</strong> <span style="color:#94a3b8;">{a.get("effect")}</span></div>' for a in abils])
+
+        retainers_html += f'''
+        <div style="background: #141b2d; border: 1px solid #23314d; border-radius: 12px; padding: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.25);">
+            <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px;">
+                <div>
+                    <h3 style="font-size: 17px; font-weight: 700; color: #fff;">{r.name}</h3>
+                    <div style="font-size: 12px; color: #94a3b8;">Level {r.level} {r.retainer_type} &bull; Shared Party Retainer</div>
+                </div>
+                <span style="background: rgba(139,92,246,0.15); border: 1px solid #8b5cf6; color: #c4b5fd; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700;">Independent Stat Block</span>
+            </div>
+
+            <div style="display: flex; gap: 12px; font-size: 12px; margin: 10px 0;">
+                <span style="color: #34d399; font-weight: 600;"><i class="fa-solid fa-heart"></i> Stamina: {r.stamina_current} / {r.stamina_max}</span>
+                <span style="color: #38bdf8; font-weight: 600;"><i class="fa-solid fa-shield-halved"></i> Recoveries: {r.recoveries_current} / {r.recoveries_max}</span>
+            </div>
+
+            <div style="background: rgba(0,0,0,0.3); border-radius: 8px; padding: 10px; margin-top: 10px;">
+                <div style="font-size: 10px; text-transform: uppercase; color: #94a3b8; margin-bottom: 4px;">Signature Retainer Abilities:</div>
+                {abil_items}
+            </div>
+        </div>
+        '''
+
+    return f'''<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Forge Steel — Draw Steel Campaign Sync & Retainers</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        * {{ box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }}
+        body {{ background: #0a0f1d; color: #f8fafc; min-height: 100vh; padding: 24px; }}
+        .header {{ display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #23314d; padding-bottom: 18px; margin-bottom: 24px; flex-wrap: wrap; gap: 16px; }}
+        .logo-wrap {{ display: flex; align-items: center; gap: 14px; }}
+        .logo-icon {{ width: 44px; height: 44px; background: linear-gradient(135deg, #6366f1, #a855f7); border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 22px; color: #fff; }}
+        .badge-live {{ display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.4); border-radius: 20px; font-size: 12px; font-weight: 600; color: #34d399; }}
+        .section-title {{ font-size: 16px; font-weight: 700; color: #fff; margin-bottom: 14px; display: flex; align-items: center; gap: 8px; }}
+        .section-title i {{ color: #818cf8; }}
+        .grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 20px; margin-bottom: 28px; }}
+    </style>
+</head>
+<body>
+    <header class="header">
+        <div class="logo-wrap">
+            <div class="logo-icon"><i class="fa-solid fa-dice-d20"></i></div>
+            <div>
+                <h1 style="font-size: 22px; font-weight: 700;">Forge Steel &bull; Draw Steel Campaign Sync</h1>
+                <p style="font-size: 13px; color: #94a3b8;">Party Roster &bull; Shared Independent Retainers &bull; Offline Bidirectional Sync Engine</p>
+            </div>
+        </div>
+        <div style="display: flex; gap: 12px; align-items: center;">
+            <span class="badge-live">Node B Sync Live (:8093)</span>
+            <a href="/docs" target="_blank" style="color: #38bdf8; font-size: 13px; text-decoration: none;"><i class="fa-solid fa-code"></i> FastAPI /docs</a>
+        </div>
+    </header>
+
+    <div style="background: #111728; border: 1px solid #23314d; border-radius: 12px; padding: 18px; margin-bottom: 24px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+        <div>
+            <span style="font-size: 11px; font-weight: 700; color: #818cf8; text-transform: uppercase;">Active Campaign Party:</span>
+            <h2 style="font-size: 20px; font-weight: 800; color: #fff; margin-top: 2px;">{party.name if party else 'The Sovereign Vanguard'}</h2>
+            <p style="font-size: 12px; color: #94a3b8; margin-top: 4px;">{party.description if party else 'Campaign Roster'}</p>
+        </div>
+        <div style="text-align: right; font-size: 12px; color: #94a3b8;">
+            <span style="color: #34d399; font-weight: 700;"><i class="fa-solid fa-arrows-rotate"></i> Bidirectional Sync Active</span><br>
+            Multi-hero shared retainers enabled
+        </div>
+    </div>
+
+    <div class="section-title"><i class="fa-solid fa-shield"></i> Campaign Heroes (Owen Martin & Finn Mefford)</div>
+    <div class="grid">
+        {heroes_html}
+    </div>
+
+    <div class="section-title"><i class="fa-solid fa-hand-holding-hand"></i> Shared Party Retainers (Independent Stat Blocks & Abilities)</div>
+    <div class="grid">
+        {retainers_html}
+    </div>
+</body>
+</html>'''
+
 
 
 # ============================================================================
