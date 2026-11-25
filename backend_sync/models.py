@@ -483,3 +483,72 @@ class SyncResponse(BaseModel):
     applied_count: int
     conflicts: List[ConflictDetail] = Field(default_factory=list)
     server_changes: SyncServerChanges
+
+
+# ============================================================================
+# Party Resource Pool (shared stamina / gold / supplies)
+# ============================================================================
+
+
+class PartyResource(Base):
+    """Single shared resource pool owned by a party.
+
+    Exactly one row per party, keyed by ``party_id``.  All balances live in
+    integer columns and are mutated only through the atomic guarded UPDATE
+    statements in :mod:`resource_pool`, so concurrent players cannot lose
+    updates or drive a balance negative.  ``version`` is a monotonic revision
+    counter usable for optimistic client sync.
+    """
+    __tablename__ = "party_resources"
+
+    party_id = Column(String(36), ForeignKey("parties.id", ondelete="CASCADE"), primary_key=True)
+    stamina = Column(Integer, default=0, nullable=False)
+    stamina_max = Column(Integer, default=100, nullable=False)
+    gold = Column(Integer, default=0, nullable=False)
+    supplies = Column(Integer, default=0, nullable=False)
+
+    # Sync and audit fields
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False, index=True)
+    version = Column(Integer, default=1, nullable=False)
+
+
+class PartyResourceResponse(BaseModel):
+    """Current state of a party's shared resource pool."""
+    party_id: str
+    stamina: int
+    stamina_max: int
+    gold: int
+    supplies: int
+    version: int
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class PartyResourceSeed(BaseModel):
+    """Explicit starting balances for a newly founded party pool."""
+    stamina: int = Field(default=0, ge=0)
+    stamina_max: int = Field(default=100, ge=0)
+    gold: int = Field(default=0, ge=0)
+    supplies: int = Field(default=0, ge=0)
+
+
+class ResourceDelta(BaseModel):
+    """Signed change applied atomically to a pool.
+
+    Negative values spend, positive values grant.  A spend that would take any
+    tracked resource below zero is rejected as a whole (HTTP 409) - partial
+    application never happens.
+    """
+    stamina: int = 0
+    gold: int = 0
+    supplies: int = 0
+
+
+class ResourceTransfer(BaseModel):
+    """Atomic move of resources between two party pools."""
+    to_party_id: str
+    stamina: int = Field(default=0, ge=0)
+    gold: int = Field(default=0, ge=0)
+    supplies: int = Field(default=0, ge=0)

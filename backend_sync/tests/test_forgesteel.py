@@ -11,7 +11,12 @@ Verifies:
 
 import os
 import uuid
+import json
+import sys
+import subprocess
+import threading
 import pytest
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone, timedelta
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -19,6 +24,7 @@ from sqlalchemy.orm import sessionmaker
 
 from sqlalchemy.pool import StaticPool
 
+import database as database_module
 from database import Base, get_db
 from server import app
 from models import (
@@ -660,4 +666,200 @@ def test_assignment_invalid_references(client):
     )
     assert res2.status_code == 404
     assert "Hero not found" in res2.json()["detail"]
+
+
+# ============================================================================
+# Test 13: Shared Party Resource Pool under 10 Concurrent Players
+# ============================================================================
+
+#: Runs in a *separate OS process* so SQLite sees genuinely concurrent writers.
+_CONCURRENT_PROCESS_SCRIPT = r"""
+import json
+import sys
+
+sys.path.insert(0, %(backend_dir)r)
+
+from sqlalchemy.orm import sessionmaker
+from database import create_db_engine
+import resource_pool
+
+engine = create_db_engine(%(url)r)
+LocalSession = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+db = LocalSession()
+
+applied = 0
+errors = []
+for _ in range(%(iterations)d):
+    try:
+        resource_pool.adjust_pool(db, %(party_id)r, gold=-%(spend)d)
+        applied += 1
+    except Exception as exc:  # noqa: BLE001 - reported verbatim to the parent
+        errors.append(type(exc).__name__ + ": " + str(exc))
+        break
+
+print(json.dumps({"applied": applied, "errors": errors}))
+"""
+
+
+def test_party_resource_pool_ten_concurrent_users(tmp_path):
+    """Ten players share one stamina/gold/supplies pool with no lost updates.
+
+    Deliberately uses an on-disk SQLite database instead of the shared
+    in-memory StaticPool the other tests use: WAL journalling, busy timeouts
+    and real write contention only exist against a file.
+
+    Three contention regimes are exercised:
+      1. 10 threads x 10 spends each - every update must land exactly once.
+      2. 10 threads overdrawing a pool that can only fund 5 - the atomic guard
+         must let exactly 5 through and never drive the balance negative.
+      3. 10 separate OS processes spending from one pool - proves the fix works
+         across processes, which is where "database is locked" actually lives.
+    """
+    db_path = tmp_path / "party_resource_pool.db"
+    engine = database_module.create_db_engine(f"sqlite:///{db_path}")
+    Base.metadata.create_all(bind=engine)
+    LocalSession = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+    def file_db_override():
+        db = LocalSession()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = file_db_override
+    try:
+        bootstrap = TestClient(app)
+
+        party_id = bootstrap.post("/api/parties", json={"name": "Ten Player Table"}).json()["id"]
+        seeded = bootstrap.post(
+            f"/api/parties/{party_id}/resources",
+            json={"stamina": 100, "stamina_max": 100, "gold": 1000, "supplies": 500},
+        )
+        assert seeded.status_code == 201, seeded.text
+        assert seeded.json()["gold"] == 1000
+        base_version = seeded.json()["version"]
+
+        # ---- Phase 1: 10 players each spend 10 times -----------------------
+        spend_barrier = threading.Barrier(10)
+
+        def spend_worker(_index):
+            worker = TestClient(app)
+            spend_barrier.wait(timeout=60)
+            return [
+                worker.post(
+                    f"/api/parties/{party_id}/resources/adjust",
+                    json={"gold": -5, "supplies": -2},
+                ).status_code
+                for _ in range(10)
+            ]
+
+        with ThreadPoolExecutor(max_workers=10) as pool:
+            results = [future.result() for future in [pool.submit(spend_worker, i) for i in range(10)]]
+
+        statuses = [code for batch in results for code in batch]
+        assert len(statuses) == 100
+        assert set(statuses) == {200}, f"unexpected statuses: {sorted(set(statuses))}"
+
+        state = bootstrap.get(f"/api/parties/{party_id}/resources").json()
+        assert state["gold"] == 1000 - (100 * 5), "lost or duplicated gold update"
+        assert state["supplies"] == 500 - (100 * 2), "lost or duplicated supplies update"
+
+        # ---- Phase 2: 10 players overdraw a pool that funds only 5 ----------
+        overdraw_barrier = threading.Barrier(10)
+
+        def overdraw_worker(_index):
+            worker = TestClient(app)
+            overdraw_barrier.wait(timeout=60)
+            return worker.post(
+                f"/api/parties/{party_id}/resources/adjust", json={"gold": -100}
+            )
+
+        with ThreadPoolExecutor(max_workers=10) as pool:
+            overdrafts = [
+                future.result() for future in [pool.submit(overdraw_worker, i) for i in range(10)]
+            ]
+
+        codes = sorted(response.status_code for response in overdrafts)
+        assert codes.count(200) == 5, f"expected exactly 5 funded spends, got {codes}"
+        assert codes.count(409) == 5, f"expected exactly 5 rejections, got {codes}"
+        for response in overdrafts:
+            if response.status_code == 409:
+                assert "does not hold enough" in response.json()["detail"]
+
+        state = bootstrap.get(f"/api/parties/{party_id}/resources").json()
+        assert state["gold"] == 0, "pool overdrawn below zero"
+
+        # ---- Phase 3: stamina cannot be overdrawn either --------------------
+        stamina_barrier = threading.Barrier(10)
+
+        def stamina_worker(_index):
+            worker = TestClient(app)
+            stamina_barrier.wait(timeout=60)
+            return worker.post(
+                f"/api/parties/{party_id}/resources/adjust", json={"stamina": -15}
+            )
+
+        with ThreadPoolExecutor(max_workers=10) as pool:
+            stamina_calls = [
+                future.result() for future in [pool.submit(stamina_worker, i) for i in range(10)]
+            ]
+
+        stamina_codes = sorted(response.status_code for response in stamina_calls)
+        assert stamina_codes.count(200) == 6, stamina_codes
+        assert stamina_codes.count(409) == 4, stamina_codes
+
+        state = bootstrap.get(f"/api/parties/{party_id}/resources").json()
+        assert state["stamina"] == 100 - 90
+        # 100 funded spends + 5 funded overdrafts + 6 funded stamina spends,
+        # one version bump each: any lost update would show up here.
+        assert state["version"] == base_version + 100 + 5 + 6
+
+        # ---- Phase 4: 10 separate processes, one shared pool ----------------
+        process_party_id = bootstrap.post(
+            "/api/parties", json={"name": "Cross Process Table"}
+        ).json()["id"]
+        bootstrap.post(
+            f"/api/parties/{process_party_id}/resources",
+            json={"stamina": 0, "stamina_max": 100, "gold": 2000, "supplies": 0},
+        )
+
+        backend_dir = os.path.dirname(os.path.abspath(database_module.__file__))
+        script = _CONCURRENT_PROCESS_SCRIPT % {
+            "backend_dir": backend_dir,
+            "url": f"sqlite:///{db_path}",
+            "party_id": process_party_id,
+            "iterations": 20,
+            "spend": 10,
+        }
+
+        # Children must import from the project venv, not from whatever
+        # PYTHONPATH the parent was launched with.
+        child_env = os.environ.copy()
+        child_env.pop("PYTHONPATH", None)
+
+        processes = [
+            subprocess.Popen(
+                [sys.executable, "-c", script],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                env=child_env,
+            )
+            for _ in range(10)
+        ]
+        outputs = [process.communicate(timeout=180) for process in processes]
+
+        for process, (stdout, stderr) in zip(processes, outputs):
+            assert process.returncode == 0, stderr
+            assert "database is locked" not in stderr.lower(), stderr
+            payload = json.loads(stdout.strip().splitlines()[-1])
+            assert payload["errors"] == [], payload["errors"]
+            assert payload["applied"] == 20, payload
+
+        final = bootstrap.get(f"/api/parties/{process_party_id}/resources").json()
+        assert final["gold"] == 2000 - (10 * 20 * 10), "lost update across processes"
+        assert final["version"] == 2 + 200
+    finally:
+        app.dependency_overrides[get_db] = override_get_db
 

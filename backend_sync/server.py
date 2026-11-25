@@ -40,11 +40,16 @@ from models import (
     RetainerResponse,
     HeroRetainerAssignmentCreate,
     HeroRetainerAssignmentResponse,
+    PartyResourceResponse,
+    PartyResourceSeed,
+    ResourceDelta,
+    ResourceTransfer,
     SyncRequest,
     SyncResponse,
     utc_now,
 )
 from sync_service import SyncService
+import resource_pool as resource_pool_service
 
 
 @asynccontextmanager
@@ -712,6 +717,108 @@ def sync_data(request: SyncRequest, db: Session = Depends(get_db)):
     """
     service = SyncService(db)
     return service.sync(request)
+
+
+# ============================================================================
+# Shared Party Resource Pool (stamina / gold / supplies)
+# ============================================================================
+
+
+def _pool_error(exc: resource_pool_service.ResourcePoolError) -> HTTPException:
+    """Translate a resource pool failure into an HTTP response."""
+    detail = getattr(exc, "detail", None) or str(exc)
+    return HTTPException(status_code=exc.status_code, detail=detail)
+
+
+@app.get(
+    "/api/parties/{party_id}/resources",
+    response_model=PartyResourceResponse,
+    tags=["Resources"],
+)
+def get_party_resources(party_id: str, db: Session = Depends(get_db)):
+    """Read the party's shared pool, creating an empty one on first access."""
+    try:
+        return resource_pool_service.get_pool(db, party_id)
+    except resource_pool_service.ResourcePoolError as exc:
+        raise _pool_error(exc) from exc
+
+
+@app.post(
+    "/api/parties/{party_id}/resources",
+    response_model=PartyResourceResponse,
+    status_code=status.HTTP_201_CREATED,
+    tags=["Resources"],
+)
+def seed_party_resources(
+    party_id: str,
+    seed: PartyResourceSeed,
+    db: Session = Depends(get_db),
+):
+    """Set the party's starting balances (idempotent overwrite)."""
+    try:
+        return resource_pool_service.seed_pool(
+            db,
+            party_id,
+            stamina=seed.stamina,
+            stamina_max=seed.stamina_max,
+            gold=seed.gold,
+            supplies=seed.supplies,
+        )
+    except resource_pool_service.ResourcePoolError as exc:
+        raise _pool_error(exc) from exc
+
+
+@app.post(
+    "/api/parties/{party_id}/resources/adjust",
+    response_model=PartyResourceResponse,
+    tags=["Resources"],
+)
+def adjust_party_resources(
+    party_id: str,
+    delta: ResourceDelta,
+    db: Session = Depends(get_db),
+):
+    """Atomically apply a signed delta (negative spends, positive grants).
+
+    Returns 409 and changes nothing if the pool cannot afford the whole delta,
+    so ten simultaneous spenders can never overspend the pool.
+    """
+    try:
+        return resource_pool_service.adjust_pool(
+            db,
+            party_id,
+            stamina=delta.stamina,
+            gold=delta.gold,
+            supplies=delta.supplies,
+        )
+    except resource_pool_service.ResourcePoolError as exc:
+        raise _pool_error(exc) from exc
+
+
+@app.post(
+    "/api/parties/{party_id}/resources/transfer",
+    response_model=PartyResourceResponse,
+    status_code=status.HTTP_200_OK,
+    tags=["Resources"],
+)
+def transfer_party_resources(
+    party_id: str,
+    transfer_in: ResourceTransfer,
+    db: Session = Depends(get_db),
+):
+    """Atomically move resources from this party to another party."""
+    try:
+        source, _destination = resource_pool_service.transfer(
+            db,
+            party_id,
+            transfer_in.to_party_id,
+            stamina=transfer_in.stamina,
+            gold=transfer_in.gold,
+            supplies=transfer_in.supplies,
+        )
+        return source
+    except resource_pool_service.ResourcePoolError as exc:
+        raise _pool_error(exc) from exc
 
 
 if __name__ == "__main__":
