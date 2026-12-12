@@ -1460,17 +1460,130 @@ async function enterAsCharacter(campaignId, charId, charName) {
   }
 }
 
-async function quickAddPoolCharacter() {
+function quickAddPoolCharacter() {
   const sys = (typeof activeSystemFilter !== 'undefined' && activeSystemFilter) || 'draw-steel';
-  const name = prompt(`Character name for ${sys} unfiltered pool:`);
-  if (!name) return;
-  const player = prompt('Player name (e.g. Will, Pono, Catherine, Seb, Owen):', '') || '';
-  await api(`/api/systems/${sys}/characters`, {
-    method: 'POST',
-    body: JSON.stringify({ name, player_name: player, summary_json: { pool: 'West Marches' } })
-  });
-  await loadCharacterPool();
+  openCharacterCreator(sys, null);
 }
+
+let creatorTargetCampaignId = null;
+
+function openCharacterCreator(systemId, campaignId) {
+  creatorTargetCampaignId = campaignId || null;
+  const sel = document.getElementById('crSystem');
+  sel.value = systemId || (typeof activeSystemFilter !== 'undefined' && activeSystemFilter) || 'draw-steel';
+  document.getElementById('crName').value = '';
+  document.getElementById('crPlayer').value = (currentUser && currentUser.display_name) || '';
+  document.getElementById('crNotes').value = '';
+  document.getElementById('crTargetHint').textContent = creatorTargetCampaignId
+    ? 'Saves directly to this campaign roster.'
+    : 'Saves to the system Unfiltered Character Pool (West Marches).';
+  renderCreatorFields();
+  openModal('creatorModal');
+}
+
+function renderCreatorFields() {
+  const sys = document.getElementById('crSystem').value;
+  const box = document.getElementById('crNativeFields');
+  const schemas = {
+    'draw-steel': [
+      ['ancestry', 'Ancestry', 'Wode Elf / Hakaan / Dwarf'],
+      ['class', 'Class & Subclass', 'Null (Metakinetic) / Shadow / Fury'],
+      ['level', 'Level', '1'],
+      ['stamina_max', 'Max Stamina', '21'],
+      ['recoveries_max', 'Recoveries', '8'],
+      ['complication', 'Complication / Kit', 'Frostheart / Cloak & Dagger'],
+    ],
+    'sw-d6': [
+      ['archetype', 'Escape Squad Archetype', 'Hotshot Pilot / Scoundrel / Slicer / Heavy'],
+      ['species', 'Species', 'Human / Twi-lek / Wookiee'],
+      ['dexterity', 'Dexterity (XD+Y)', '3D+1'],
+      ['perception', 'Perception / Tech', '3D'],
+      ['character_points', 'Character Points', '5'],
+      ['force_points', 'Force Points', '1'],
+    ],
+    'sw-ffg': [
+      ['species', 'Species', 'Human / Rodian / Bothan'],
+      ['career', 'Career & Spec', 'Smuggler (Pilot)'],
+      ['wound_threshold', 'Wound Threshold', '12'],
+      ['strain_threshold', 'Strain Threshold', '12'],
+      ['soak', 'Soak Value', '3'],
+      ['obligation', 'Obligation / Duty / Morality', '10'],
+    ],
+    'dolmenwood': [
+      ['kindred', 'Kindred', 'Human / Mossling / Grimalkin / Woodgrue'],
+      ['class', 'Class', 'Hunter / Fighter / Friar / Magician'],
+      ['level', 'Level', '1'],
+      ['ac', 'Armour Class', '12'],
+      ['coins_carried', 'Coins Carried (<=400 = 40ft)', '360'],
+      ['companion', 'Bonded Companion / Mount', 'Gobe (Dolmen Pincher)'],
+    ],
+    'avatar-legends': [
+      ['playbook', 'Playbook', 'The Bold / The Guardian / The Icon / The Rogue'],
+      ['training', 'Training', 'Waterbending / Firebending / Weapons / Tech'],
+      ['balance', 'Balance Principles', 'Control <-> Freedom (0)'],
+      ['stats', 'Creativity / Focus / Harmony / Passion', '+1 / 0 / +1 / -1'],
+      ['fatigue', 'Fatigue (0-5)', '0'],
+      ['conditions', 'Marked Conditions', 'None'],
+    ],
+    'shadowdark': [
+      ['ancestry', 'Ancestry', 'Human / Dwarf / Halfling / Goblin'],
+      ['class', 'Class', 'Fighter / Thief / Priest / Wizard'],
+      ['level', 'Level', '1'],
+      ['hp_max', 'Max HP', '8'],
+      ['ac', 'AC', '12'],
+      ['gear_slots', 'Gear Slots Used/Max', '6/10'],
+    ],
+    'dnd-5e': [
+      ['species', 'Species / Race', 'Human / Elf / Dwarf'],
+      ['class', 'Class & Subclass', 'Fighter / Wizard / Rogue'],
+      ['level', 'Level', '1'],
+      ['hp_max', 'Max HP', '12'],
+      ['ac', 'Armor Class', '15'],
+      ['background', 'Background', 'Soldier / Sage'],
+    ],
+  };
+  const fields = schemas[sys] || schemas['dnd-5e'];
+  box.innerHTML = fields.map(([key, label, ph]) => `
+    <div>
+      <label class="muted">${label}</label>
+      <input class="input cr-field" data-key="${key}" placeholder="${ph}" />
+    </div>
+  `).join('');
+}
+
+async function submitCharacterCreator() {
+  const sys = document.getElementById('crSystem').value;
+  const name = document.getElementById('crName').value.trim();
+  if (!name) { alert('Please enter a character name.'); return; }
+  const player = document.getElementById('crPlayer').value.trim();
+  const notes = document.getElementById('crNotes').value.trim();
+  const summary = {};
+  document.querySelectorAll('#crNativeFields .cr-field').forEach(el => {
+    const v = el.value.trim();
+    if (v) summary[el.dataset.key] = isNaN(Number(v)) ? v : Number(v);
+  });
+  if (summary.stamina_max && !summary.stamina_current) summary.stamina_current = summary.stamina_max;
+  if (summary.hp_max && !summary.hp_current) summary.hp_current = summary.hp_max;
+  if (summary.recoveries_max && !summary.recoveries_current) summary.recoveries_current = summary.recoveries_max;
+
+  const qs = creatorTargetCampaignId ? `?campaign_id=${encodeURIComponent(creatorTargetCampaignId)}` : '';
+  await api(`/api/systems/${sys}/characters${qs}`, {
+    method: 'POST',
+    body: JSON.stringify({
+      name,
+      player_name: player || undefined,
+      summary_json: summary,
+      sheet_json: { notes, created_via: 'in_app_creator' },
+    })
+  });
+  closeModal('creatorModal');
+  if (creatorTargetCampaignId && activeCampaign && activeCampaign.id === creatorTargetCampaignId) {
+    await loadCharacters();
+  } else {
+    await loadCharacterPool();
+  }
+}
+
 
 async function uploadPoolSheetFile() {
   const input = document.getElementById('poolFileInput');
@@ -1627,5 +1740,49 @@ async function confirmPollSlot(pollId, slot) {
 }
 
 </script>
+
+<!-- GUIDED IN-APP MULTI-SYSTEM CHARACTER CREATOR MODAL -->
+<div class="modal-backdrop" id="creatorModal">
+  <div class="modal" style="max-width:640px;">
+    <div class="between" style="margin-bottom: 12px;">
+      <h3>In-App Character Creator</h3>
+      <button class="btn sm secondary" onclick="closeModal('creatorModal')">Close</button>
+    </div>
+    <div class="grid">
+      <div class="grid grid-2">
+        <div>
+          <label class="muted">RPG System</label>
+          <select id="crSystem" class="input" onchange="renderCreatorFields()">
+            <option value="draw-steel">Draw Steel (MCDM)</option>
+            <option value="sw-d6">Star Wars D6 (WEG)</option>
+            <option value="sw-ffg">Star Wars FFG (EotE/AoR/F&amp;D)</option>
+            <option value="dolmenwood">Dolmenwood (OSE)</option>
+            <option value="avatar-legends">Avatar Legends RPG (PbtA)</option>
+            <option value="shadowdark">Shadowdark RPG</option>
+            <option value="dnd-5e">D&amp;D 5e (2014/2024)</option>
+          </select>
+        </div>
+        <div>
+          <label class="muted">Player Name</label>
+          <input id="crPlayer" class="input" placeholder="e.g. Owen, Will, Pono, Catherine, Seb" />
+        </div>
+      </div>
+      <div>
+        <label class="muted">Character Name</label>
+        <input id="crName" class="input" placeholder="Character name" />
+      </div>
+      <div id="crNativeFields" class="grid grid-2"></div>
+      <div>
+        <label class="muted">Backstory / Abilities / Notes</label>
+        <textarea id="crNotes" class="input" rows="3" placeholder="Key abilities, gear, traits, or hooks"></textarea>
+      </div>
+      <div class="between">
+        <span class="muted" id="crTargetHint" style="font-size:12px;"></span>
+        <button class="btn" onclick="submitCharacterCreator()">Create Character</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 </body>
 </html>
