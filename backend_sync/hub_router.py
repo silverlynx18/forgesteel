@@ -66,19 +66,26 @@ from hub_models import (
 )
 from models import Hero, Party
 from systems import (
+    default_avatar_legends_state,
     default_dnd5e_state,
+    default_dolmenwood_state,
     default_shadowdark_state,
+    default_sw_d6_state,
     default_sw_ffg_state,
     flip_destiny_pool,
     parse_draw_steel_hero,
     parse_oggdude_character_xml,
+    roll_avatar_legends,
     roll_dnd_5e,
+    roll_dolmenwood,
     roll_draw_steel_power,
     roll_shadowdark,
+    roll_sw_d6,
     roll_sw_ffg_pool,
     torch_status,
     update_torch_state,
 )
+from lifecycle_router import lifecycle_router
 
 
 
@@ -137,8 +144,14 @@ def _schedule_broadcast(campaign_id: str, event: Dict[str, Any]) -> None:
 def _default_state_for_system(system_id: str) -> Dict[str, Any]:
     if system_id == "sw-ffg":
         return default_sw_ffg_state()
+    if system_id == "sw-d6":
+        return default_sw_d6_state()
     if system_id == "shadowdark":
         return default_shadowdark_state()
+    if system_id == "dolmenwood":
+        return default_dolmenwood_state()
+    if system_id == "avatar-legends":
+        return default_avatar_legends_state()
     if system_id == "dnd-5e":
         return default_dnd5e_state()
     return {"hero_tokens": 0, "victories": 0}
@@ -746,15 +759,18 @@ def sync_lore_to_obsidian(
 # =============================================================================
 
 @router.get("/api/campaigns/{campaign_id}/rolls", response_model=List[RollResponse], tags=["Dice"])
-def list_rolls(campaign_id: str, limit: int = Query(30, ge=1, le=200), db: Session = Depends(get_db)):
+def list_rolls(
+    campaign_id: str,
+    limit: int = Query(30, ge=1, le=200),
+    user: Optional[HubUser] = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
     _get_campaign_or_404(db, campaign_id)
-    return (
-        db.query(RollLog)
-        .filter(RollLog.campaign_id == campaign_id)
-        .order_by(RollLog.created_at.desc())
-        .limit(limit)
-        .all()
-    )
+    role = _get_member_role(db, campaign_id, user.discord_id if user else None)
+    q = db.query(RollLog).filter(RollLog.campaign_id == campaign_id)
+    if role != "gm":
+        q = q.filter(RollLog.gm_only == False)
+    return q.order_by(RollLog.created_at.desc()).limit(limit).all()
 
 
 @router.post("/api/campaigns/{campaign_id}/roll", response_model=RollResponse, status_code=201, tags=["Dice"])
@@ -765,6 +781,10 @@ async def execute_roll(
     db: Session = Depends(get_db),
 ):
     camp = _get_campaign_or_404(db, campaign_id)
+    if payload.gm_only:
+        role = _get_member_role(db, campaign_id, user.discord_id if user else None)
+        if role != "gm":
+            raise HTTPException(status_code=403, detail="Only a GM of this campaign can make hidden GM rolls.")
     p = payload.params or {}
     if camp.system_id == "draw-steel":
         res = roll_draw_steel_power(
@@ -777,6 +797,28 @@ async def execute_roll(
         pool = p.get("pool") if isinstance(p.get("pool"), dict) else p
         res = roll_sw_ffg_pool(pool)
         expr = payload.expression or json.dumps(res["pool"])
+    elif camp.system_id == "sw-d6":
+        code = payload.expression or str(p.get("code") or "3D")
+        diff = int(p["difficulty"]) if p.get("difficulty") not in (None, "") else None
+        res = roll_sw_d6(
+            code=code,
+            difficulty=diff,
+            multiple_actions=int(p.get("multiple_actions", 1) or 1),
+            force_point=bool(p.get("force_point", False)),
+            character_point=bool(p.get("character_point", False)),
+        )
+        expr = res["code"]
+    elif camp.system_id == "dolmenwood":
+        mode = str(p.get("mode", "d20"))
+        tgt = int(p["target"]) if p.get("target") not in (None, "") else None
+        res = roll_dolmenwood(mode=mode, modifier=int(p.get("modifier", 0) or 0), target=tgt)
+        expr = payload.expression or f"{mode}({int(p.get('modifier', 0) or 0):+d})"
+    elif camp.system_id == "avatar-legends":
+        stat_name = str(p.get("stat_name") or "Passion")
+        stat_val = int(p.get("stat_value", 0) or 0)
+        fwd = int(p.get("forward", 0) or 0)
+        res = roll_avatar_legends(stat_name=stat_name, stat_value=stat_val, forward=fwd)
+        expr = payload.expression or f"2d6+{stat_name}({stat_val:+d})"
     elif camp.system_id == "shadowdark":
         expr = payload.expression or str(p.get("expression") or "1d20")
         res = roll_shadowdark(expression=expr, mode=str(p.get("mode", "normal")))
@@ -793,6 +835,7 @@ async def execute_roll(
         system_id=camp.system_id,
         label=payload.label or f"{camp.system_id} roll",
         expression=expr,
+        gm_only=bool(payload.gm_only),
         result_json=res,
         created_at=utcnow(),
     )
@@ -801,10 +844,11 @@ async def execute_roll(
     db.refresh(entry)
 
     out = RollResponse.model_validate(entry)
-    await ws_manager.broadcast(camp.id, {"type": "roll", "roll": out.model_dump(mode="json")})
+    if not entry.gm_only:
+        await ws_manager.broadcast(camp.id, {"type": "roll", "roll": out.model_dump(mode="json")})
 
-    # Optional Discord webhook mirroring
-    if camp.discord_webhook_url:
+    # Optional Discord webhook mirroring (never mirror GM-secret rolls)
+    if camp.discord_webhook_url and not entry.gm_only:
         try:
             async with httpx.AsyncClient(timeout=5.0) as client:
                 await client.post(
@@ -997,3 +1041,6 @@ async def campaign_ws(websocket: WebSocket, campaign_id: str):
                 await websocket.send_text("pong")
     except WebSocketDisconnect:
         ws_manager.disconnect(campaign_id, websocket)
+
+
+router.include_router(lifecycle_router)

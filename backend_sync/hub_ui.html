@@ -113,9 +113,12 @@
 
     <div class="tabs">
       <button class="tab active" onclick="switchTab('party', this)">Party Roster</button>
-      <button class="tab" onclick="switchTab('tools', this)">System Table Tools</button>
-      <button class="tab" onclick="switchTab('lore', this)">Campaign Lore Wiki</button>
-      <button class="tab" onclick="switchTab('compendium', this)">Compendium Search</button>
+      <button class="tab" onclick="switchTab('combat', this)">Live Combat</button>
+      <button class="tab" onclick="switchTab('lifecycle', this)">Session 0, Clocks &amp; Loot</button>
+      <button class="tab" onclick="switchTab('tools', this)">System Dice &amp; Tools</button>
+      <button class="tab" onclick="switchTab('lore', this)">Lore Wiki</button>
+      <button class="tab" onclick="switchTab('recaps', this)">Session Recaps</button>
+      <button class="tab" onclick="switchTab('compendium', this)">Compendium</button>
       <button class="tab" onclick="switchTab('members', this)">GMs &amp; Party</button>
     </div>
 
@@ -124,6 +127,87 @@
         <!-- PARTY ROSTER -->
         <div id="tab-party">
           <div class="grid grid-2" id="characterGrid"></div>
+        </div>
+
+        <!-- LIVE COMBAT & ENCOUNTER TRACKER -->
+        <div id="tab-combat" style="display:none;">
+          <div class="card" style="margin-bottom:12px;">
+            <div class="between" style="flex-wrap:wrap; gap:8px;">
+              <div class="row">
+                <input id="newEncName" class="input" style="width:240px;" placeholder="New encounter name (e.g. Hangar Breakout)" />
+                <button class="btn sm" onclick="createEncounter()">+ Encounter</button>
+              </div>
+              <div class="muted" id="encSummary">Stage PCs &amp; Compendium foes with live turn order.</div>
+            </div>
+          </div>
+          <div id="encountersList" class="grid"></div>
+        </div>
+
+        <!-- SESSION 0 CHARTER, PROGRESS CLOCKS & PARTY LOOT LEDGER -->
+        <div id="tab-lifecycle" style="display:none;">
+          <div class="card" style="margin-bottom:14px;">
+            <div class="between" style="margin-bottom:8px;">
+              <h3>Session 0 Charter (House Rules, Safety Tools &amp; Bench Policy)</h3>
+              <button class="btn sm" onclick="saveCharter()">Save Charter</button>
+            </div>
+            <div class="grid grid-2">
+              <div><label class="muted">Campaign Pitch</label><textarea id="chPitch" class="input" rows="2"></textarea></div>
+              <div><label class="muted">House Rules</label><textarea id="chHouseRules" class="input" rows="2"></textarea></div>
+              <div><label class="muted">Safety Tools (Lines &amp; Veils)</label><input id="chSafety" class="input" /></div>
+              <div><label class="muted">Seat Cap / Bench Rotation</label><input id="chSeat" class="input" /></div>
+              <div><label class="muted">Schedule / Next Session</label><input id="chSchedule" class="input" /></div>
+              <div><label class="muted">Starting Level / Creation</label><input id="chLevel" class="input" /></div>
+            </div>
+          </div>
+
+          <div class="card" style="margin-bottom:14px;">
+            <div class="between" style="margin-bottom:10px; flex-wrap:wrap; gap:8px;">
+              <h3>Progress Clocks, Quests &amp; GM Fronts</h3>
+              <div class="row">
+                <input id="clkTitle" class="input" style="width:210px;" placeholder="Clock or Quest title" />
+                <select id="clkKind" class="input" style="width:100px;"><option value="clock">Clock</option><option value="quest">Quest</option><option value="front">Front</option></select>
+                <input id="clkTotal" type="number" min="2" max="24" value="6" class="input" style="width:65px;" />
+                <label class="muted" style="font-size:12px;"><input id="clkGmOnly" type="checkbox" /> GM</label>
+                <button class="btn sm" onclick="createClock()">+ Add</button>
+              </div>
+            </div>
+            <div id="clocksList" class="grid grid-2"></div>
+          </div>
+
+          <div class="card">
+            <div class="between" style="margin-bottom:10px; flex-wrap:wrap; gap:8px;">
+              <h3>Party Loot, Currency &amp; Coin-Encumbrance Ledger</h3>
+              <div class="row">
+                <input id="ldgTitle" class="input" style="width:170px;" placeholder="Item / Loot" />
+                <input id="ldgHolder" class="input" style="width:120px;" placeholder="Holder (e.g. Hunter)" />
+                <input id="ldgCoins" type="number" value="0" class="input" style="width:85px;" placeholder="Coins wt" />
+                <input id="ldgQty" type="number" value="1" min="1" class="input" style="width:60px;" />
+                <button class="btn sm" onclick="addLedgerItem()">+ Item</button>
+              </div>
+            </div>
+            <div id="encumbranceSummary" class="row" style="flex-wrap:wrap; gap:8px; margin-bottom:10px;"></div>
+            <div id="ledgerList" class="grid"></div>
+          </div>
+        </div>
+
+        <!-- SESSION RECAPS TIMELINE -->
+        <div id="tab-recaps" style="display:none;">
+          <div class="card" style="margin-bottom:14px;">
+            <h3 style="margin-bottom:8px;">Log Session Recap</h3>
+            <div class="grid">
+              <div class="row">
+                <input id="recNum" type="number" min="1" value="1" class="input" style="width:90px;" placeholder="Sess #" />
+                <input id="recTitle" class="input" style="flex:1;" placeholder="Session title" />
+              </div>
+              <textarea id="recSummary" class="input" rows="3" placeholder="Public session summary (Markdown)"></textarea>
+              <textarea id="recGmNotes" class="input" rows="2" placeholder="GM-only prep / secret fallout notes (hidden from players)"></textarea>
+              <div class="row">
+                <input id="recHighlights" class="input" style="flex:1;" placeholder="Highlights / MVPs" />
+                <button class="btn sm" onclick="createRecap()">Save Recap</button>
+              </div>
+            </div>
+          </div>
+          <div id="recapsList" class="grid"></div>
         </div>
 
         <!-- SYSTEM TABLE TOOLS -->
@@ -202,10 +286,13 @@
     <div class="grid">
       <input id="ncName" class="input" placeholder="Campaign Name" />
       <select id="ncSystem" class="input">
-        <option value="draw-steel">Draw Steel</option>
-        <option value="sw-ffg">FFG Star Wars (EotE / AoR / F&amp;D)</option>
+        <option value="draw-steel">Draw Steel (MCDM)</option>
+        <option value="sw-ffg">Star Wars FFG (EotE / AoR / F&amp;D)</option>
+        <option value="sw-d6">Star Wars D6 (WEG 2e Revised &amp; Expanded)</option>
         <option value="dnd-5e">D&amp;D 5e (2014 &amp; 2024 SRD)</option>
         <option value="shadowdark">Shadowdark RPG</option>
+        <option value="dolmenwood">Dolmenwood (Necrotic Gnome / OSE)</option>
+        <option value="avatar-legends">Avatar Legends RPG (Magpie PbtA)</option>
       </select>
       <textarea id="ncDesc" class="input" rows="3" placeholder="Campaign premise / notes"></textarea>
       <input id="ncWebhook" class="input" placeholder="Discord Webhook URL (optional, mirrors rolls)" />
@@ -430,7 +517,10 @@ async function openCampaign(id) {
 }
 
 function switchTab(name, btn) {
-  ['party','tools','lore','compendium','members'].forEach(t => document.getElementById('tab-' + t).style.display = t === name ? 'block' : 'none');
+  ['party','combat','lifecycle','tools','lore','recaps','compendium','members'].forEach(t => document.getElementById('tab-' + t).style.display = t === name ? 'block' : 'none');
+  if (name === 'combat') loadEncounters();
+  if (name === 'lifecycle') { loadCharterUI(); loadClocks(); loadLedger(); }
+  if (name === 'recaps') loadRecaps();
   document.querySelectorAll('.tabs .tab').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
 }
@@ -605,6 +695,61 @@ function renderSystemTools() {
         </div>
       </div>`;
     startTorchTicker(t);
+  } else if (sys === 'sw-d6') {
+    el.innerHTML = `
+      <div class="card">
+        <h3>Star Wars D6 (WEG) Wild Die Roller</h3>
+        <div class="grid grid-3" style="margin:12px 0;">
+          <div><label class="muted">Skill / Label</label><input id="d6Label" class="input" placeholder="e.g. Blaster, Space Transports, Slicing" /></div>
+          <div><label class="muted">Dice Code (XD+Y)</label><input id="d6Code" class="input" value="4D+1" /></div>
+          <div><label class="muted">Difficulty (optional)</label><input id="d6Diff" type="number" class="input" placeholder="e.g. 15" /></div>
+          <div><label class="muted">Actions This Round (MAP)</label><input id="d6Map" type="number" min="1" max="6" value="1" class="input" /></div>
+          <div class="row" style="align-items:center; padding-top:18px;">
+            <label class="muted"><input id="d6Force" type="checkbox" /> Force Pt (2x)</label>
+            <label class="muted"><input id="d6Char" type="checkbox" /> Char Pt (+1D)</label>
+          </div>
+          <div class="row" style="align-items:center; padding-top:18px;">
+            <label class="muted"><input id="gmSecretRoll" type="checkbox" /> GM Secret Roll</label>
+          </div>
+        </div>
+        <button class="btn" onclick="rollSwD6()">Roll Wild Die Pool</button>
+      </div>`;
+  } else if (sys === 'dolmenwood') {
+    el.innerHTML = `
+      <div class="card">
+        <h3>Dolmenwood (OSE) Roller</h3>
+        <div class="row" style="margin-top:10px; flex-wrap:wrap;">
+          <input id="dwLabel" class="input" style="flex:1;" placeholder="e.g. Longbow (+1 missile), Listen at Door, Gobe Morale" />
+          <select id="dwMode" class="input" style="width:170px;">
+            <option value="d20">d20 Attack / Save</option>
+            <option value="skill_d6">d6 Skill Check (<= target)</option>
+            <option value="morale_2d6">2d6 Morale / Reaction</option>
+          </select>
+          <input id="dwMod" type="number" value="1" class="input" style="width:80px;" placeholder="Mod" />
+          <input id="dwTarget" type="number" class="input" style="width:90px;" placeholder="AC / Target" />
+          <label class="muted" style="font-size:12px;"><input id="gmSecretRoll" type="checkbox" /> GM Secret</label>
+          <button class="btn" onclick="rollDolmenwood()">Roll</button>
+        </div>
+      </div>`;
+  } else if (sys === 'avatar-legends') {
+    el.innerHTML = `
+      <div class="card">
+        <h3>Avatar Legends RPG (PbtA 2d6 + Stat)</h3>
+        <div class="row" style="margin-top:10px; flex-wrap:wrap;">
+          <input id="avLabel" class="input" style="flex:1;" placeholder="Move (e.g. Push Your Luck, Rely on Skills & Training, Assess)" />
+          <select id="avStat" class="input" style="width:140px;">
+            <option value="Creativity">Creativity</option>
+            <option value="Focus">Focus</option>
+            <option value="Harmony">Harmony</option>
+            <option value="Passion">Passion</option>
+            <option value="Balance">Balance</option>
+          </select>
+          <input id="avVal" type="number" min="-3" max="4" value="1" class="input" style="width:80px;" />
+          <input id="avFwd" type="number" min="-3" max="3" value="0" class="input" style="width:80px;" placeholder="Fwd" />
+          <label class="muted" style="font-size:12px;"><input id="gmSecretRoll" type="checkbox" /> GM Secret</label>
+          <button class="btn" onclick="rollAvatar()">Roll 2d6</button>
+        </div>
+      </div>`;
   } else {
     el.innerHTML = `
       <div class="card">
@@ -613,6 +758,7 @@ function renderSystemTools() {
           <input id="d20Label" class="input" style="flex:1;" placeholder="Attack, Save, or Spell" />
           <input id="d20Expr" class="input" style="width:140px;" value="1d20+5" />
           <select id="d20Mode" class="input" style="width:150px;"><option value="normal">Normal</option><option value="advantage">Advantage</option><option value="disadvantage">Disadvantage</option></select>
+          <label class="muted" style="font-size:12px;"><input id="gmSecretRoll" type="checkbox" /> GM Secret</label>
           <button class="btn" onclick="rollD20()">Roll</button>
         </div>
       </div>`;
@@ -890,6 +1036,323 @@ async function loadMeshyMinisPicker() {
   await loadAuth();
   await Promise.all([loadCompendiumStats(), loadCampaigns()]);
 })();
+
+// =========================================================================
+// Full Campaign Lifecycle (Combat, Session 0 Charter, Clocks, Ledger, Recaps)
+// =========================================================================
+let activeEncounterId = null;
+
+async function rollSwD6() {
+  const gmOnly = !!(document.getElementById('gmSecretRoll') && document.getElementById('gmSecretRoll').checked);
+  const diffRaw = document.getElementById('d6Diff').value;
+  await api(`/api/campaigns/${activeCampaign.id}/roll`, {
+    method: 'POST',
+    body: JSON.stringify({
+      label: document.getElementById('d6Label').value || 'Star Wars D6 Check',
+      expression: document.getElementById('d6Code').value || '3D',
+      gm_only: gmOnly,
+      params: {
+        code: document.getElementById('d6Code').value || '3D',
+        difficulty: diffRaw === '' ? null : Number(diffRaw),
+        multiple_actions: Number(document.getElementById('d6Map').value || 1),
+        force_point: document.getElementById('d6Force').checked,
+        character_point: document.getElementById('d6Char').checked,
+      }
+    })
+  });
+  await loadRolls();
+}
+
+async function rollDolmenwood() {
+  const gmOnly = !!(document.getElementById('gmSecretRoll') && document.getElementById('gmSecretRoll').checked);
+  const tgtRaw = document.getElementById('dwTarget').value;
+  await api(`/api/campaigns/${activeCampaign.id}/roll`, {
+    method: 'POST',
+    body: JSON.stringify({
+      label: document.getElementById('dwLabel').value || 'Dolmenwood Check',
+      gm_only: gmOnly,
+      params: {
+        mode: document.getElementById('dwMode').value,
+        modifier: Number(document.getElementById('dwMod').value || 0),
+        target: tgtRaw === '' ? null : Number(tgtRaw),
+      }
+    })
+  });
+  await loadRolls();
+}
+
+async function rollAvatar() {
+  const gmOnly = !!(document.getElementById('gmSecretRoll') && document.getElementById('gmSecretRoll').checked);
+  await api(`/api/campaigns/${activeCampaign.id}/roll`, {
+    method: 'POST',
+    body: JSON.stringify({
+      label: document.getElementById('avLabel').value || 'Avatar Move',
+      gm_only: gmOnly,
+      params: {
+        stat_name: document.getElementById('avStat').value,
+        stat_value: Number(document.getElementById('avVal').value || 0),
+        forward: Number(document.getElementById('avFwd').value || 0),
+      }
+    })
+  });
+  await loadRolls();
+}
+
+function loadCharterUI() {
+  const ch = (activeCampaign.state_json && activeCampaign.state_json.charter) || {};
+  document.getElementById('chPitch').value = ch.pitch || '';
+  document.getElementById('chHouseRules').value = ch.house_rules || '';
+  document.getElementById('chSafety').value = ch.safety_tools || '';
+  document.getElementById('chSeat').value = ch.seat_policy || '';
+  document.getElementById('chSchedule').value = ch.schedule || '';
+  document.getElementById('chLevel').value = ch.starting_level || '';
+}
+
+async function saveCharter() {
+  const res = await api(`/api/campaigns/${activeCampaign.id}/charter`, {
+    method: 'PATCH',
+    body: JSON.stringify({
+      pitch: document.getElementById('chPitch').value,
+      house_rules: document.getElementById('chHouseRules').value,
+      safety_tools: document.getElementById('chSafety').value,
+      seat_policy: document.getElementById('chSeat').value,
+      schedule: document.getElementById('chSchedule').value,
+      starting_level: document.getElementById('chLevel').value,
+    })
+  });
+  activeCampaign.state_json = activeCampaign.state_json || {};
+  activeCampaign.state_json.charter = res.charter;
+  alert('Campaign Session 0 Charter saved!');
+}
+
+async function loadEncounters() {
+  const encs = await api(`/api/campaigns/${activeCampaign.id}/encounters`);
+  if (encs.length && !activeEncounterId) activeEncounterId = encs[0].id;
+  const box = document.getElementById('encountersList');
+  if (!encs.length) {
+    box.innerHTML = '<div class="card muted">No encounters yet. Create one above, add your Party PCs in 1 click, and spawn monsters directly from the Compendium!</div>';
+    return;
+  }
+  box.innerHTML = encs.map(e => `
+    <div class="card">
+      <div class="between" style="margin-bottom:10px; flex-wrap:wrap; gap:8px;">
+        <div>
+          <h3>${esc(e.name)} <span class="badge">Round ${e.round_number}</span></h3>
+        </div>
+        <div class="row">
+          <button class="btn sm secondary" onclick="addPartyToEncounter('${e.id}')">+ Add Party PCs</button>
+          <button class="btn sm secondary" onclick="promptAddCombatant('${e.id}')">+ Add Foe</button>
+          <button class="btn sm" onclick="nextTurn('${e.id}')">Next Turn &rarr;</button>
+        </div>
+      </div>
+      <div class="grid">
+        ${(e.combatants || []).map((c, idx) => `
+          <div class="card ${idx === e.turn_index ? 'turn-active' : ''}" style="padding:10px;">
+            <div class="between">
+              <div>
+                <strong>${idx === e.turn_index ? '&#9654; ' : ''}${esc(c.name)}</strong>
+                <span class="badge">${esc(c.kind)}</span>
+                ${c.gm_hidden ? '<span class="badge" style="background:#7f1d1d;">GM Hidden</span>' : ''}
+                <span class="muted">Init ${c.initiative}${c.ac_or_defense ? ' | Def ' + esc(c.ac_or_defense) : ''}</span>
+              </div>
+              <div class="row">
+                <button class="btn sm secondary" onclick="bumpCombatantHp('${e.id}','${c.id}',${c.hp_current - 1})">-1</button>
+                <span class="badge">HP ${c.hp_current} / ${c.hp_max}</span>
+                <button class="btn sm secondary" onclick="bumpCombatantHp('${e.id}','${c.id}',${c.hp_current + 1})">+1</button>
+                <button class="btn sm secondary" onclick="removeCombatant('${e.id}','${c.id}')">&times;</button>
+              </div>
+            </div>
+          </div>
+        `).join('') || '<div class="muted">No combatants yet. Click "+ Add Party PCs" or spawn from Compendium!</div>'}
+      </div>
+    </div>
+  `).join('');
+}
+
+async function createEncounter() {
+  const name = document.getElementById('newEncName').value.trim() || 'Live Encounter';
+  const e = await api(`/api/campaigns/${activeCampaign.id}/encounters`, {
+    method: 'POST',
+    body: JSON.stringify({ name, status: 'active' })
+  });
+  activeEncounterId = e.id;
+  document.getElementById('newEncName').value = '';
+  await loadEncounters();
+}
+
+async function addPartyToEncounter(encId) {
+  await api(`/api/campaigns/${activeCampaign.id}/encounters/${encId}/add-party`, { method: 'POST' });
+  await loadEncounters();
+}
+
+async function promptAddCombatant(encId) {
+  const name = prompt('Combatant / Monster name:');
+  if (!name) return;
+  const hp = Number(prompt('Max HP / Stamina:', '15') || 15);
+  const init = Number(prompt('Initiative:', '10') || 10);
+  await api(`/api/campaigns/${activeCampaign.id}/encounters/${encId}/combatants`, {
+    method: 'POST',
+    body: JSON.stringify({ name, kind: 'monster', hp_current: hp, hp_max: hp, initiative: init })
+  });
+  await loadEncounters();
+}
+
+async function bumpCombatantHp(encId, cbtId, newHp) {
+  await api(`/api/campaigns/${activeCampaign.id}/encounters/${encId}/combatants/${cbtId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ hp_current: Math.max(0, newHp) })
+  });
+  await loadEncounters();
+}
+
+async function removeCombatant(encId, cbtId) {
+  await api(`/api/campaigns/${activeCampaign.id}/encounters/${encId}/combatants/${cbtId}`, { method: 'DELETE' });
+  await loadEncounters();
+}
+
+async function nextTurn(encId) {
+  await api(`/api/campaigns/${activeCampaign.id}/encounters/${encId}/next-turn`, { method: 'POST' });
+  await loadEncounters();
+}
+
+async function loadClocks() {
+  const rows = await api(`/api/campaigns/${activeCampaign.id}/clocks`);
+  const box = document.getElementById('clocksList');
+  if (!rows.length) {
+    box.innerHTML = '<div class="muted">No clocks or quests tracked yet.</div>';
+    return;
+  }
+  box.innerHTML = rows.map(c => {
+    let segs = '';
+    for (let i = 0; i < c.segments_total; i++) {
+      segs += `<span class="clock-seg ${i < c.segments_filled ? 'filled' : ''}"></span>`;
+    }
+    return `
+      <div class="card" style="padding:12px;">
+        <div class="between">
+          <strong>${esc(c.title)} ${c.gm_only ? '<span class="badge" style="background:#7f1d1d;">GM Only</span>' : ''}</strong>
+          <span class="badge">${esc(c.kind)} ${c.segments_filled}/${c.segments_total}</span>
+        </div>
+        <div class="clock-bar">${segs}</div>
+        <div class="muted" style="font-size:12px; margin-bottom:8px;">${esc(c.notes || '')}</div>
+        <div class="row">
+          <button class="btn sm secondary" onclick="tickClock('${c.id}', ${c.segments_filled - 1})">-1</button>
+          <button class="btn sm" onclick="tickClock('${c.id}', ${c.segments_filled + 1})">+1 Tick</button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+async function createClock() {
+  const title = document.getElementById('clkTitle').value.trim();
+  if (!title) return;
+  await api(`/api/campaigns/${activeCampaign.id}/clocks`, {
+    method: 'POST',
+    body: JSON.stringify({
+      title,
+      kind: document.getElementById('clkKind').value,
+      segments_total: Number(document.getElementById('clkTotal').value || 6),
+      gm_only: document.getElementById('clkGmOnly').checked,
+    })
+  });
+  document.getElementById('clkTitle').value = '';
+  await loadClocks();
+}
+
+async function tickClock(clockId, filled) {
+  await api(`/api/campaigns/${activeCampaign.id}/clocks/${clockId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ segments_filled: Math.max(0, filled) })
+  });
+  await loadClocks();
+}
+
+async function loadLedger() {
+  const data = await api(`/api/campaigns/${activeCampaign.id}/ledger`);
+  const encBox = document.getElementById('encumbranceSummary');
+  const encMap = data.encumbrance_by_holder || {};
+  encBox.innerHTML = Object.entries(encMap).map(([h, info]) =>
+    `<span class="badge">${esc(h)}: ${info.coins} coins &rarr; ${info.speed_ft}' (${esc(info.tier)})</span>`
+  ).join('');
+  const list = document.getElementById('ledgerList');
+  if (!data.entries.length) {
+    list.innerHTML = '<div class="muted">No loot, currency, or encumbrance entries yet.</div>';
+    return;
+  }
+  list.innerHTML = data.entries.map(r => `
+    <div class="between" style="padding:8px 10px; border:1px solid var(--border); border-radius:8px;">
+      <div>
+        <strong>${esc(r.title)}</strong> <span class="muted">x${r.quantity}</span>
+        <span class="badge">${esc(r.holder)}</span>
+        ${r.weight_coins ? `<span class="muted">${r.weight_coins * Math.max(1, r.quantity)} coins</span>` : ''}
+        ${r.notes ? `<div class="muted" style="font-size:12px;">${esc(r.notes)}</div>` : ''}
+      </div>
+      <button class="btn sm secondary" onclick="deleteLedgerItem('${r.id}')">&times;</button>
+    </div>
+  `).join('');
+}
+
+async function addLedgerItem() {
+  const title = document.getElementById('ldgTitle').value.trim();
+  if (!title) return;
+  await api(`/api/campaigns/${activeCampaign.id}/ledger`, {
+    method: 'POST',
+    body: JSON.stringify({
+      kind: 'loot',
+      title,
+      holder: document.getElementById('ldgHolder').value.trim() || 'Party Pool',
+      weight_coins: Number(document.getElementById('ldgCoins').value || 0),
+      quantity: Number(document.getElementById('ldgQty').value || 1),
+    })
+  });
+  document.getElementById('ldgTitle').value = '';
+  await loadLedger();
+}
+
+async function deleteLedgerItem(id) {
+  await api(`/api/campaigns/${activeCampaign.id}/ledger/${id}`, { method: 'DELETE' });
+  await loadLedger();
+}
+
+async function loadRecaps() {
+  const rows = await api(`/api/campaigns/${activeCampaign.id}/recaps`);
+  const box = document.getElementById('recapsList');
+  if (!rows.length) {
+    box.innerHTML = '<div class="muted">No session recaps recorded yet.</div>';
+    return;
+  }
+  box.innerHTML = rows.map(r => `
+    <div class="card">
+      <div class="between" style="margin-bottom:6px;">
+        <h3>Session ${r.session_number}: ${esc(r.title)}</h3>
+        ${r.highlights ? `<span class="badge">${esc(r.highlights)}</span>` : ''}
+      </div>
+      <div style="white-space:pre-wrap; margin-bottom:8px;">${esc(r.summary_md)}</div>
+      ${r.gm_notes_md ? `<div style="padding:8px; border-radius:6px; background:rgba(127,29,29,0.25); border:1px solid rgba(248,113,113,0.4);"><strong>GM Secret Prep Notes:</strong><div style="white-space:pre-wrap;">${esc(r.gm_notes_md)}</div></div>` : ''}
+    </div>
+  `).join('');
+}
+
+async function createRecap() {
+  const title = document.getElementById('recTitle').value.trim();
+  if (!title) return;
+  await api(`/api/campaigns/${activeCampaign.id}/recaps`, {
+    method: 'POST',
+    body: JSON.stringify({
+      session_number: Number(document.getElementById('recNum').value || 1),
+      title,
+      summary_md: document.getElementById('recSummary').value,
+      gm_notes_md: document.getElementById('recGmNotes').value,
+      highlights: document.getElementById('recHighlights').value,
+    })
+  });
+  document.getElementById('recTitle').value = '';
+  document.getElementById('recSummary').value = '';
+  document.getElementById('recGmNotes').value = '';
+  document.getElementById('recHighlights').value = '';
+  await loadRecaps();
+}
+
 </script>
 </body>
 </html>
