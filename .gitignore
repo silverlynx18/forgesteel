@@ -8,3 +8,9 @@ __pycache__/
 .pytest_cache/
 *.pyc
 *.db
+data/
+.venv/
+node_modules/
+dist/
+forgesteel.db*
+backend_sync/forgesteel.db*

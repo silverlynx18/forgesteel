@@ -50,12 +50,22 @@ from models import (
 )
 from sync_service import SyncService
 import resource_pool as resource_pool_service
+from pathlib import Path
+from fastapi.staticfiles import StaticFiles
+import hub_models  # noqa: F401 - register ORM tables
+from hub_router import router as hub_router, bootstrap_legacy_draw_steel_campaign
+from database import SessionLocal
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Startup and shutdown lifecycle."""
     init_db()
+    db = SessionLocal()
+    try:
+        bootstrap_legacy_draw_steel_campaign(db)
+    finally:
+        db.close()
     yield
 
 
@@ -90,6 +100,11 @@ def health_check():
 
 
 @app.get("/", response_class=HTMLResponse, tags=["Web UI"])
+def serve_multi_system_hub():
+    ui_path = Path(__file__).resolve().parent / "hub_ui.html"
+    return HTMLResponse(content=ui_path.read_text(encoding="utf-8"))
+
+@app.get("/legacy-dashboard", response_class=HTMLResponse, tags=["Web UI"])
 def serve_forgesteel_dashboard(db: Session = Depends(get_db)):
     party = db.query(Party).filter(Party.name == "The Sovereign Vanguard").first()
     heroes = db.query(Hero).filter(Hero.is_deleted == False).all()
@@ -820,6 +835,16 @@ def transfer_party_resources(
     except resource_pool_service.ResourcePoolError as exc:
         raise _pool_error(exc) from exc
 
+
+
+
+# Mount Multi-System TTRPG Hub API Router (WP01-WP05)
+app.include_router(hub_router)
+
+# Mount built upstream Forge Steel React SPA at /forgesteel/
+_DIST_DIR = Path(__file__).resolve().parent.parent / "dist"
+if _DIST_DIR.exists():
+    app.mount("/forgesteel", StaticFiles(directory=str(_DIST_DIR), html=True), name="forgesteel-spa")
 
 if __name__ == "__main__":
     import uvicorn

@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Forge Steel — Multi-System TTRPG Campaign Hub</title>
+<style>
+  :root {
+    --bg: #0b0f1a; --panel: #131a2b; --panel2: #192238; --border: #253354;
+    --text: #e6edf7; --muted: #93a4c3; --accent: #4f8cff; --accent2: #8b5cf6;
+    --green: #22c55e; --amber: #f59e0b; --red: #ef4444; --cyan: #06b6d4;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; line-height: 1.45; }
+  a { color: var(--accent); text-decoration: none; }
+  button, input, select, textarea { font: inherit; color: var(--text); }
+  .topbar { display: flex; align-items: center; justify-content: space-between; padding: 14px 22px; background: var(--panel); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 20; gap: 12px; flex-wrap: wrap; }
+  .brand { display: flex; align-items: center; gap: 12px; font-weight: 800; font-size: 18px; letter-spacing: -0.02em; }
+  .badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; background: #1e2b47; color: #9ec0ff; }
+  .badge.draw-steel { background: #1e3a5f; color: #7dd3fc; }
+  .badge.sw-ffg { background: #3b2a10; color: #fbbf24; }
+  .badge.dnd-5e { background: #3b1720; color: #fda4af; }
+  .badge.shadowdark { background: #261e3a; color: #c4b5fd; }
+  .badge.gm { background: #3b270b; color: #fcd34d; border: 1px solid #92400e; }
+  .btn { background: var(--accent); color: #fff; border: none; border-radius: 8px; padding: 8px 14px; font-weight: 600; cursor: pointer; font-size: 13px; transition: opacity .15s; }
+  .btn:hover { opacity: .9; }
+  .btn.secondary { background: var(--panel2); border: 1px solid var(--border); color: var(--text); }
+  .btn.danger { background: #991b1b; }
+  .btn.sm { padding: 5px 10px; font-size: 12px; }
+  .input, select, textarea { background: #0d1322; border: 1px solid var(--border); border-radius: 8px; padding: 8px 11px; width: 100%; }
+  .container { max-width: 1380px; margin: 0 auto; padding: 20px; }
+  .grid { display: grid; gap: 16px; }
+  .grid-2 { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+  .grid-3 { grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
+  .card h3 { font-size: 16px; margin-bottom: 6px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .between { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--border); margin-bottom: 16px; flex-wrap: wrap; }
+  .tab { padding: 9px 14px; background: transparent; border: none; border-bottom: 2px solid transparent; color: var(--muted); font-weight: 600; cursor: pointer; }
+  .tab.active { color: #fff; border-bottom-color: var(--accent); }
+  .layout-campaign { display: grid; grid-template-columns: 1fr 330px; gap: 18px; align-items: start; }
+  @media (max-width: 980px) { .layout-campaign { grid-template-columns: 1fr; } }
+  .pill-btn { padding: 6px 11px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel2); cursor: pointer; font-size: 12px; font-weight: 600; }
+  .pill-btn.active { border-color: var(--accent); background: #1a2d55; }
+  .roll-item { padding: 10px 12px; border-radius: 8px; background: var(--panel2); border: 1px solid var(--border); margin-bottom: 8px; font-size: 13px; }
+  .destiny-pip { width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: 12px; }
+  .destiny-pip.light { background: #f8fafc; color: #0f172a; box-shadow: 0 0 10px rgba(255,255,255,.35); }
+  .destiny-pip.dark { background: #111827; color: #f87171; border: 2px solid #dc2626; }
+  .die-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); gap: 8px; margin: 12px 0; }
+  .die-box { background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 8px; text-align: center; }
+  .die-box label { display: block; font-size: 11px; font-weight: 700; margin-bottom: 4px; }
+  .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.7); display: none; align-items: center; justify-content: center; z-index: 50; padding: 16px; }
+  .modal-backdrop.open { display: flex; }
+  .modal { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; max-width: 640px; width: 100%; max-height: 88vh; overflow-y: auto; padding: 20px; }
+  pre.json { background: #090d16; border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-size: 12px; overflow-x: auto; max-height: 280px; }
+  .torch-clock { font-size: 36px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: 0.04em; color: var(--amber); }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <div class="brand">
+    <span>Forge Steel</span>
+    <span class="badge">Multi-System TTRPG Hub</span>
+    <a href="/forgesteel/" class="btn sm secondary" target="_blank">Open Full Draw Steel App &rarr;</a>
+  </div>
+  <div class="row" id="authBar"></div>
+</div>
+
+<div class="container">
+  <!-- LOBBY VIEW -->
+  <div id="lobbyView">
+    <div class="between" style="margin-bottom: 16px;">
+      <div>
+        <h2 style="font-size: 22px;">Campaign Lobby</h2>
+        <p class="muted" id="compendiumBanner">Loading 4-system compendium index...</p>
+      </div>
+      <div class="row">
+        <input id="joinCodeInput" class="input" style="width: 145px;" placeholder="Invite code" />
+        <button class="btn secondary" onclick="joinByCode()">Join</button>
+        <button class="btn" onclick="openModal('newCampaignModal')">+ New Campaign</button>
+      </div>
+    </div>
+
+    <div class="row" style="margin-bottom: 14px;" id="systemFilterBar">
+      <button class="pill-btn active" onclick="filterSystem('', this)">All Systems</button>
+      <button class="pill-btn" onclick="filterSystem('draw-steel', this)">Draw Steel</button>
+      <button class="pill-btn" onclick="filterSystem('sw-ffg', this)">FFG Star Wars</button>
+      <button class="pill-btn" onclick="filterSystem('dnd-5e', this)">D&amp;D 5e</button>
+      <button class="pill-btn" onclick="filterSystem('shadowdark', this)">Shadowdark</button>
+    </div>
+
+    <div class="grid grid-3" id="campaignGrid"></div>
+  </div>
+
+  <!-- CAMPAIGN WORKSPACE VIEW -->
+  <div id="campaignView" style="display:none;">
+    <div class="between" style="margin-bottom: 14px;">
+      <div class="row">
+        <button class="btn sm secondary" onclick="showLobby()">&larr; Lobby</button>
+        <h2 id="campTitle" style="font-size: 22px;"></h2>
+        <span id="campSysBadge" class="badge"></span>
+        <span id="campRoleBadge" class="badge gm" style="display:none;">GM</span>
+        <span class="muted" id="campInvite"></span>
+      </div>
+      <div class="row">
+        <a id="dsFullAppBtn" href="/forgesteel/" target="_blank" class="btn sm secondary" style="display:none;">Open Forge Steel Sheet Builder</a>
+        <button class="btn sm" onclick="openNewCharModal()">+ Character</button>
+      </div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab active" onclick="switchTab('party', this)">Party Roster</button>
+      <button class="tab" onclick="switchTab('tools', this)">System Table Tools</button>
+      <button class="tab" onclick="switchTab('lore', this)">Campaign Lore Wiki</button>
+      <button class="tab" onclick="switchTab('compendium', this)">Compendium Search</button>
+      <button class="tab" onclick="switchTab('members', this)">GMs &amp; Party</button>
+    </div>
+
+    <div class="layout-campaign">
+      <div>
+        <!-- PARTY ROSTER -->
+        <div id="tab-party">
+          <div class="grid grid-2" id="characterGrid"></div>
+        </div>
+
+        <!-- SYSTEM TABLE TOOLS -->
+        <div id="tab-tools" style="display:none;"></div>
+
+        <!-- CAMPAIGN LORE WIKI -->
+        <div id="tab-lore" style="display:none;">
+          <div class="between" style="margin-bottom: 12px;">
+            <div class="row">
+              <select id="loreCatFilter" class="input" style="width: 170px;" onchange="loadLore()">
+                <option value="">All Categories</option>
+                <option value="npc">NPCs</option>
+                <option value="location">Locations</option>
+                <option value="faction">Factions</option>
+                <option value="quest">Quests</option>
+                <option value="session_recap">Session Recaps</option>
+                <option value="handout">Handouts</option>
+              </select>
+            </div>
+            <button class="btn sm" onclick="openModal('newLoreModal')">+ New Lore Entry</button>
+          </div>
+          <div class="grid" id="loreList"></div>
+        </div>
+
+        <!-- COMPENDIUM SEARCH -->
+        <div id="tab-compendium" style="display:none;">
+          <div class="row" style="margin-bottom: 12px;">
+            <input id="compQuery" class="input" style="flex:1;" placeholder="Search this system's compendium (spells, talents, species, monsters, kits...)" onkeydown="if(event.key==='Enter') searchCompendium()" />
+            <button class="btn" onclick="searchCompendium()">Search</button>
+          </div>
+          <div class="muted" id="compMeta" style="margin-bottom: 10px;"></div>
+          <div class="grid" id="compResults"></div>
+        </div>
+
+        <!-- MEMBERS & MULTI-GM -->
+        <div id="tab-members" style="display:none;">
+          <div class="card">
+            <h3>Campaign Members &amp; Per-Campaign GM Roles</h3>
+            <p class="muted" style="margin-bottom: 12px;">Any authenticated member can collaboratively edit character sheets (tracked via audit trail). GM-only lore and campaign settings are scoped strictly to GMs of this campaign.</p>
+            <div id="membersList"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- LIVE ROLL FEED SIDEBAR -->
+      <div class="card">
+        <div class="between" style="margin-bottom: 10px;">
+          <h3>Live Table Feed</h3>
+          <span class="badge" id="wsBadge">Connecting</span>
+        </div>
+        <div id="rollFeed"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MODALS -->
+<div class="modal-backdrop" id="loginModal">
+  <div class="modal">
+    <div class="between" style="margin-bottom: 12px;"><h3>Sign In</h3><button class="btn sm secondary" onclick="closeModal('loginModal')">Close</button></div>
+    <div id="discordBtnWrap" style="margin-bottom: 14px;"></div>
+    <div style="border-top:1px solid var(--border); padding-top:14px;">
+      <p class="muted" style="margin-bottom: 10px;">Quick Friend Sign-In (LAN / Tailscale — pick your handle):</p>
+      <div class="grid">
+        <input id="devHandle" class="input" placeholder="Discord username (e.g. owen, will, alex)" />
+        <input id="devDisplay" class="input" placeholder="Display name (optional)" />
+        <button class="btn" onclick="devSignIn()">Sign In</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="newCampaignModal">
+  <div class="modal">
+    <div class="between" style="margin-bottom: 12px;"><h3>Create Campaign</h3><button class="btn sm secondary" onclick="closeModal('newCampaignModal')">Close</button></div>
+    <div class="grid">
+      <input id="ncName" class="input" placeholder="Campaign Name" />
+      <select id="ncSystem" class="input">
+        <option value="draw-steel">Draw Steel</option>
+        <option value="sw-ffg">FFG Star Wars (EotE / AoR / F&amp;D)</option>
+        <option value="dnd-5e">D&amp;D 5e (2014 &amp; 2024 SRD)</option>
+        <option value="shadowdark">Shadowdark RPG</option>
+      </select>
+      <textarea id="ncDesc" class="input" rows="3" placeholder="Campaign premise / notes"></textarea>
+      <input id="ncWebhook" class="input" placeholder="Discord Webhook URL (optional, mirrors rolls)" />
+      <button class="btn" onclick="createCampaign()">Create Campaign (You become GM)</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="charModal">
+  <div class="modal">
+    <div class="between" style="margin-bottom: 12px;"><h3 id="charModalTitle">Character Sheet</h3><button class="btn sm secondary" onclick="closeModal('charModal')">Close</button></div>
+    <div class="grid">
+      <input type="hidden" id="cmId" />
+      <input id="cmName" class="input" placeholder="Character Name" />
+      <input id="cmPlayer" class="input" placeholder="Player Name (display only — open collaborative editing)" />
+      <input id="cmPortrait" class="input" placeholder="Portrait URL (optional)" />
+      <input id="cmMini" class="input" placeholder="Meshy 3D Mini path/URL (optional)" />
+      <label class="muted">Summary JSON (species/ancestry, class/career, level, key stats)</label>
+      <textarea id="cmSummary" class="input" rows="3"></textarea>
+      <label class="muted">Full Native Sheet JSON</label>
+      <textarea id="cmSheet" class="input" rows="8"></textarea>
+      <button class="btn" onclick="saveCharacter()">Save Character</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="newLoreModal">
+  <div class="modal">
+    <div class="between" style="margin-bottom: 12px;"><h3>New Lore Entry</h3><button class="btn sm secondary" onclick="closeModal('newLoreModal')">Close</button></div>
+    <div class="grid">
+      <select id="nlCat" class="input">
+        <option value="npc">NPC</option><option value="location">Location</option>
+        <option value="faction">Faction</option><option value="quest">Quest</option>
+        <option value="session_recap">Session Recap</option><option value="handout">Handout</option>
+      </select>
+      <input id="nlTitle" class="input" placeholder="Title" />
+      <textarea id="nlBody" class="input" rows="6" placeholder="Markdown notes..."></textarea>
+      <label class="row" id="nlGmWrap" style="display:none;"><input type="checkbox" id="nlGmOnly" /> <span>GM-Only Secret (hidden from players in this campaign)</span></label>
+      <button class="btn" onclick="createLore()">Save Lore</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="entryModal">
+  <div class="modal">
+    <div class="between" style="margin-bottom: 10px;"><h3 id="emTitle"></h3><button class="btn sm secondary" onclick="closeModal('entryModal')">Close</button></div>
+    <p class="muted" id="emMeta" style="margin-bottom: 10px;"></p>
+    <pre class="json" id="emBody"></pre>
+  </div>
+</div>
+
+<script>
+let currentUser = null;
+let discordConfigured = false;
+let campaigns = [];
+let activeSystemFilter = '';
+let activeCampaign = null;
+let ws = null;
+let torchInterval = null;
+
+const SYS_LABELS = { 'draw-steel': 'Draw Steel', 'sw-ffg': 'FFG Star Wars', 'dnd-5e': 'D&D 5e', 'shadowdark': 'Shadowdark' };
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, { headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) }, ...opts });
+  if (!res.ok) {
+    let msg = res.statusText;
+    try { const j = await res.json(); msg = j.detail || JSON.stringify(j); } catch {}
+    throw new Error(msg);
+  }
+  return res.status === 204 ? null : res.json();
+}
+
+function openModal(id) { document.getElementById(id).classList.add('open'); }
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+async function loadAuth() {
+  const me = await api('/api/auth/me');
+  currentUser = me.user;
+  discordConfigured = me.discord_oauth_configured;
+  const bar = document.getElementById('authBar');
+  if (currentUser) {
+    bar.innerHTML = `<span class="muted">Signed in as <strong>${esc(currentUser.display_name)}</strong></span> <button class="btn sm secondary" onclick="logout()">Sign Out</button>`;
+  } else {
+    bar.innerHTML = `<button class="btn sm" onclick="openLoginModal()">Sign In with Discord</button>`;
+  }
+}
+
+function openLoginModal() {
+  const wrap = document.getElementById('discordBtnWrap');
+  wrap.innerHTML = discordConfigured
+    ? `<a href="/api/auth/discord/login" class="btn" style="display:block;text-align:center;background:#5865F2;">Continue with Discord OAuth2</a>`
+    : `<p class="muted">Discord OAuth2 activates automatically once DISCORD_CLIENT_ID &amp; DISCORD_CLIENT_SECRET are set in the service env.</p>`;
+  openModal('loginModal');
+}
+
+async function devSignIn() {
+  const handle = document.getElementById('devHandle').value.trim();
+  const display = document.getElementById('devDisplay').value.trim() || handle;
+  if (!handle) return alert('Enter a handle');
+  await api('/api/auth/dev-login', { method: 'POST', body: JSON.stringify({ discord_id: 'local-' + handle.toLowerCase(), username: handle, display_name: display }) });
+  closeModal('loginModal');
+  await loadAuth();
+  await loadCampaigns();
+}
+
+async function logout() {
+  await api('/api/auth/logout', { method: 'POST' });
+  await loadAuth();
+  await loadCampaigns();
+}
+
+async function loadCompendiumStats() {
+  const s = await api('/api/compendium/stats');
+  const parts = Object.entries(s.totals || {}).map(([k, v]) => `${SYS_LABELS[k] || k}: ${v.toLocaleString()}`);
+  document.getElementById('compendiumBanner').textContent = `Indexed Compendium: ${(s.grand_total || 0).toLocaleString()} entries (${parts.join(' · ')})`;
+}
+
+function filterSystem(sys, btn) {
+  activeSystemFilter = sys;
+  document.querySelectorAll('#systemFilterBar .pill-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderCampaigns();
+}
+
+async function loadCampaigns() {
+  campaigns = await api('/api/campaigns');
+  renderCampaigns();
+}
+
+function renderCampaigns() {
+  const list = activeSystemFilter ? campaigns.filter(c => c.system_id === activeSystemFilter) : campaigns;
+  const grid = document.getElementById('campaignGrid');
+  if (!list.length) {
+    grid.innerHTML = `<div class="card"><p class="muted">No campaigns in this system yet. Click "+ New Campaign" to start one.</p></div>`;
+    return;
+  }
+  grid.innerHTML = list.map(c => `
+    <div class="card" style="cursor:pointer;" onclick="openCampaign('${c.id}')">
+      <div class="between" style="margin-bottom:8px;">
+        <span class="badge ${c.system_id}">${SYS_LABELS[c.system_id] || c.system_id}</span>
+        ${c.my_role === 'gm' ? '<span class="badge gm">GM</span>' : ''}
+      </div>
+      <h3>${esc(c.name)}</h3>
+      <p class="muted" style="margin:6px 0 12px;">${esc(c.description || 'No description yet.')}</p>
+      <div class="between muted" style="font-size:12px;">
+        <span>${c.character_count} characters · ${c.member_count} members</span>
+        <span>Code: <code>${esc(c.invite_code)}</code></span>
+      </div>
+    </div>
+  `).join('');
+}
+
+async function createCampaign() {
+  if (!currentUser) return openLoginModal();
+  const body = {
+    name: document.getElementById('ncName').value.trim(),
+    system_id: document.getElementById('ncSystem').value,
+    description: document.getElementById('ncDesc').value.trim(),
+    discord_webhook_url: document.getElementById('ncWebhook').value.trim() || null,
+  };
+  if (!body.name) return alert('Campaign name required');
+  const created = await api('/api/campaigns', { method: 'POST', body: JSON.stringify(body) });
+  closeModal('newCampaignModal');
+  await loadCampaigns();
+  await openCampaign(created.id);
+}
+
+async function joinByCode() {
+  if (!currentUser) return openLoginModal();
+  const code = document.getElementById('joinCodeInput').value.trim();
+  if (!code) return;
+  try {
+    const camp = await api('/api/campaigns/join/' + encodeURIComponent(code), { method: 'POST' });
+    await loadCampaigns();
+    await openCampaign(camp.id);
+  } catch (e) { alert(e.message); }
+}
+
+function showLobby() {
+  if (ws) { ws.close(); ws = null; }
+  if (torchInterval) { clearInterval(torchInterval); torchInterval = null; }
+  activeCampaign = null;
+  document.getElementById('campaignView').style.display = 'none';
+  document.getElementById('lobbyView').style.display = 'block';
+  loadCampaigns();
+}
+
+async function openCampaign(id) {
+  activeCampaign = await api('/api/campaigns/' + id);
+  document.getElementById('lobbyView').style.display = 'none';
+  document.getElementById('campaignView').style.display = 'block';
+  document.getElementById('campTitle').textContent = activeCampaign.name;
+  const sb = document.getElementById('campSysBadge');
+  sb.className = 'badge ' + activeCampaign.system_id;
+  sb.textContent = SYS_LABELS[activeCampaign.system_id] || activeCampaign.system_id;
+  document.getElementById('campRoleBadge').style.display = activeCampaign.my_role === 'gm' ? 'inline-flex' : 'none';
+  document.getElementById('campInvite').textContent = 'Invite: ' + activeCampaign.invite_code;
+  document.getElementById('dsFullAppBtn').style.display = activeCampaign.system_id === 'draw-steel' ? 'inline-flex' : 'none';
+  document.getElementById('nlGmWrap').style.display = activeCampaign.my_role === 'gm' ? 'flex' : 'none';
+
+  renderSystemTools();
+  await Promise.all([loadCharacters(), loadLore(), loadRolls(), loadMembers(), searchCompendium()]);
+  connectWS(id);
+}
+
+function switchTab(name, btn) {
+  ['party','tools','lore','compendium','members'].forEach(t => document.getElementById('tab-' + t).style.display = t === name ? 'block' : 'none');
+  document.querySelectorAll('.tabs .tab').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+}
+
+async function loadCharacters() {
+  const chars = await api(`/api/campaigns/${activeCampaign.id}/characters`);
+  const grid = document.getElementById('characterGrid');
+  if (!chars.length) {
+    grid.innerHTML = `<div class="card"><p class="muted">No characters yet. Click "+ Character" to add one.</p></div>`;
+    return;
+  }
+  grid.innerHTML = chars.map(ch => {
+    const sum = Object.entries(ch.summary_json || {}).filter(([,v]) => v !== '' && v !== null).map(([k,v]) => `<span><strong>${esc(k)}:</strong> ${esc(typeof v === 'object' ? JSON.stringify(v) : v)}</span>`).join(' · ');
+    return `
+      <div class="card">
+        <div class="between" style="margin-bottom:6px;">
+          <h3>${esc(ch.name)}</h3>
+          <button class="btn sm secondary" onclick='editCharacter(${JSON.stringify(ch).replace(/'/g, "&#39;")})'>Edit Sheet</button>
+        </div>
+        <p class="muted" style="margin-bottom:8px;">Player: ${esc(ch.player_name || 'Shared')} · Last edited by ${esc(ch.updated_by || 'system')}</p>
+        <div class="muted" style="font-size:12px;margin-bottom:8px;">${sum || 'Click Edit Sheet to populate stats'}</div>
+        ${ch.mini_model_path ? `<a class="btn sm secondary" href="${esc(ch.mini_model_path)}" target="_blank">3D Mini Model</a>` : ''}
+      </div>
+    `;
+  }).join('');
+}
+
+function openNewCharModal() {
+  if (!currentUser) return openLoginModal();
+  document.getElementById('charModalTitle').textContent = `New ${SYS_LABELS[activeCampaign.system_id]} Character`;
+  document.getElementById('cmId').value = '';
+  document.getElementById('cmName').value = '';
+  document.getElementById('cmPlayer').value = currentUser.display_name;
+  document.getElementById('cmPortrait').value = '';
+  document.getElementById('cmMini').value = '';
+  const templates = {
+    'draw-steel': [{ ancestry: 'Wode Elf', class: 'Shadow', level: 1 }, { stamina: 21, recoveries: 8, stats: { might: 2, agility: 2, reason: 1, intuition: 1, presence: -1 } }],
+    'sw-ffg': [{ species: 'Human', career: 'Smuggler', specialization: 'Scoundrel' }, { characteristics: { Brawn: 2, Agility: 3, Intellect: 2, Cunning: 3, Willpower: 2, Presence: 3 }, wounds: { current: 0, threshold: 12 }, strain: { current: 0, threshold: 12 }, soak: 3, credits: 500 }],
+    'dnd-5e': [{ species: 'Human', class: 'Fighter', level: 1, ac: 16, hp: 12 }, { stats: { STR: 16, DEX: 14, CON: 14, INT: 10, WIS: 12, CHA: 10 }, spell_slots: {} }],
+    'shadowdark': [{ ancestry: 'Human', class: 'Thief', level: 1, ac: 12, hp: 4 }, { stats: { STR: 10, DEX: 15, CON: 11, INT: 12, WIS: 9, CHA: 13 }, gear_slots: 10, torches: 2 }],
+  };
+  const [s, sh] = templates[activeCampaign.system_id] || [{}, {}];
+  document.getElementById('cmSummary').value = JSON.stringify(s, null, 2);
+  document.getElementById('cmSheet').value = JSON.stringify(sh, null, 2);
+  openModal('charModal');
+}
+
+function editCharacter(ch) {
+  if (!currentUser) return openLoginModal();
+  document.getElementById('charModalTitle').textContent = `Edit ${ch.name}`;
+  document.getElementById('cmId').value = ch.id;
+  document.getElementById('cmName').value = ch.name;
+  document.getElementById('cmPlayer').value = ch.player_name || '';
+  document.getElementById('cmPortrait').value = ch.portrait_url || '';
+  document.getElementById('cmMini').value = ch.mini_model_path || '';
+  document.getElementById('cmSummary').value = JSON.stringify(ch.summary_json || {}, null, 2);
+  document.getElementById('cmSheet').value = JSON.stringify(ch.sheet_json || {}, null, 2);
+  openModal('charModal');
+}
+
+async function saveCharacter() {
+  let summary_json, sheet_json;
+  try {
+    summary_json = JSON.parse(document.getElementById('cmSummary').value || '{}');
+    sheet_json = JSON.parse(document.getElementById('cmSheet').value || '{}');
+  } catch (e) { return alert('Invalid JSON: ' + e.message); }
+  const payload = {
+    name: document.getElementById('cmName').value.trim(),
+    player_name: document.getElementById('cmPlayer').value.trim() || null,
+    portrait_url: document.getElementById('cmPortrait').value.trim() || null,
+    mini_model_path: document.getElementById('cmMini').value.trim() || null,
+    summary_json, sheet_json,
+  };
+  const id = document.getElementById('cmId').value;
+  if (id) {
+    await api(`/api/campaigns/${activeCampaign.id}/characters/${id}`, { method: 'PUT', body: JSON.stringify(payload) });
+  } else {
+    await api(`/api/campaigns/${activeCampaign.id}/characters`, { method: 'POST', body: JSON.stringify(payload) });
+  }
+  closeModal('charModal');
+  await loadCharacters();
+}
+
+function renderSystemTools() {
+  const el = document.getElementById('tab-tools');
+  const sys = activeCampaign.system_id;
+  if (torchInterval) { clearInterval(torchInterval); torchInterval = null; }
+
+  if (sys === 'sw-ffg') {
+    const dp = (activeCampaign.state_json && activeCampaign.state_json.destiny_pool) || { light: 2, dark: 1 };
+    el.innerHTML = `
+      <div class="card" style="margin-bottom:14px;">
+        <div class="between">
+          <div>
+            <h3>Light / Dark Destiny Pool</h3>
+            <div class="row" id="destinyBar" style="margin-top:8px;"></div>
+          </div>
+          <div class="row">
+            <button class="btn sm secondary" onclick="flipDestiny('light_to_dark')">Flip Light &rarr; Dark</button>
+            <button class="btn sm secondary" onclick="flipDestiny('dark_to_light')">Flip Dark &rarr; Light</button>
+            <button class="btn sm secondary" onclick="flipDestiny('add_light')">+ Light</button>
+            <button class="btn sm secondary" onclick="flipDestiny('add_dark')">+ Dark</button>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>FFG Narrative Dice Pool Roller (Auto-Cancellation)</h3>
+        <input id="swLabel" class="input" style="margin-top:8px;" placeholder="Check label (e.g. Piloting Space, Ranged Light, Mechanics)" />
+        <div class="die-grid">
+          <div class="die-box"><label style="color:#4ade80;">Ability (Green)</label><input id="d_ability" type="number" min="0" max="10" value="2" class="input" /></div>
+          <div class="die-box"><label style="color:#facc15;">Proficiency (Yel)</label><input id="d_proficiency" type="number" min="0" max="10" value="1" class="input" /></div>
+          <div class="die-box"><label style="color:#38bdf8;">Boost (Blue)</label><input id="d_boost" type="number" min="0" max="10" value="0" class="input" /></div>
+          <div class="die-box"><label style="color:#c084fc;">Difficulty (Purp)</label><input id="d_difficulty" type="number" min="0" max="10" value="2" class="input" /></div>
+          <div class="die-box"><label style="color:#f87171;">Challenge (Red)</label><input id="d_challenge" type="number" min="0" max="10" value="0" class="input" /></div>
+          <div class="die-box"><label style="color:#94a3b8;">Setback (Black)</label><input id="d_setback" type="number" min="0" max="10" value="0" class="input" /></div>
+          <div class="die-box"><label style="color:#ffffff;">Force (White)</label><input id="d_force" type="number" min="0" max="10" value="0" class="input" /></div>
+        </div>
+        <button class="btn" onclick="rollSwFfg()">Roll Narrative Pool</button>
+      </div>`;
+    renderDestinyPips(dp);
+  } else if (sys === 'draw-steel') {
+    el.innerHTML = `
+      <div class="card">
+        <h3>Draw Steel 2d10 Power Roll</h3>
+        <div class="grid grid-3" style="margin:12px 0;">
+          <div><label class="muted">Label</label><input id="dsLabel" class="input" placeholder="e.g. You Were Watching The Wrong One" /></div>
+          <div><label class="muted">Characteristic Bonus</label><input id="dsMod" type="number" value="2" class="input" /></div>
+          <div><label class="muted">Edges / Banes</label>
+            <div class="row"><input id="dsEdges" type="number" min="0" max="2" value="0" class="input" placeholder="Edges" /><input id="dsBanes" type="number" min="0" max="2" value="0" class="input" placeholder="Banes" /></div>
+          </div>
+        </div>
+        <button class="btn" onclick="rollDrawSteel()">Roll 2d10 Power Roll</button>
+      </div>`;
+  } else if (sys === 'shadowdark') {
+    const t = (activeCampaign.state_json && activeCampaign.state_json.torch_live) || { lit: false, remaining_seconds: 3600, formatted: '60:00', holder: '' };
+    el.innerHTML = `
+      <div class="card" style="margin-bottom:14px;">
+        <div class="between">
+          <div>
+            <h3>Real-Time 1-Hour Torch Timer</h3>
+            <div class="torch-clock" id="torchClock">${t.formatted}</div>
+            <p class="muted" id="torchMeta">${t.lit ? 'LIT — Held by ' + esc(t.holder || 'Party') : 'Extinguished'}</p>
+          </div>
+          <div class="row">
+            <button class="btn" onclick="torchAction('light')">Light Torch</button>
+            <button class="btn secondary" onclick="torchAction('extinguish')">Extinguish</button>
+            <button class="btn secondary" onclick="torchAction('reset')">Fresh Torch (60:00)</button>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Shadowdark Check</h3>
+        <div class="row" style="margin-top:10px;">
+          <input id="d20Label" class="input" style="flex:1;" placeholder="Check / Attack" />
+          <input id="d20Expr" class="input" style="width:130px;" value="1d20+2" />
+          <select id="d20Mode" class="input" style="width:150px;"><option value="normal">Normal</option><option value="advantage">Advantage</option><option value="disadvantage">Disadvantage</option></select>
+          <button class="btn" onclick="rollD20()">Roll</button>
+        </div>
+      </div>`;
+    startTorchTicker(t);
+  } else {
+    el.innerHTML = `
+      <div class="card">
+        <h3>D&amp;D 5e Dice Roller</h3>
+        <div class="row" style="margin-top:10px;">
+          <input id="d20Label" class="input" style="flex:1;" placeholder="Attack, Save, or Spell" />
+          <input id="d20Expr" class="input" style="width:140px;" value="1d20+5" />
+          <select id="d20Mode" class="input" style="width:150px;"><option value="normal">Normal</option><option value="advantage">Advantage</option><option value="disadvantage">Disadvantage</option></select>
+          <button class="btn" onclick="rollD20()">Roll</button>
+        </div>
+      </div>`;
+  }
+}
+
+function renderDestinyPips(dp) {
+  const bar = document.getElementById('destinyBar');
+  if (!bar) return;
+  bar.innerHTML = Array(dp.light || 0).fill('<span class="destiny-pip light">L</span>').join('') +
+                  Array(dp.dark || 0).fill('<span class="destiny-pip dark">D</span>').join('');
+}
+
+async function flipDestiny(direction) {
+  if (!currentUser) return openLoginModal();
+  try {
+    const res = await api(`/api/campaigns/${activeCampaign.id}/sw-ffg/destiny/flip`, { method: 'POST', body: JSON.stringify({ direction }) });
+    renderDestinyPips(res.destiny_pool);
+  } catch (e) { alert(e.message); }
+}
+
+function startTorchTicker(t) {
+  let rem = t.remaining_seconds;
+  let lit = t.lit;
+  const upd = () => {
+    const c = document.getElementById('torchClock');
+    if (c) c.textContent = `${String(Math.floor(rem / 60)).padStart(2,'0')}:${String(rem % 60).padStart(2,'0')}`;
+  };
+  upd();
+  if (torchInterval) clearInterval(torchInterval);
+  if (lit) {
+    torchInterval = setInterval(() => { if (rem > 0) { rem -= 1; upd(); } }, 1000);
+  }
+}
+
+async function torchAction(action) {
+  if (!currentUser) return openLoginModal();
+  const res = await api(`/api/campaigns/${activeCampaign.id}/shadowdark/torch`, { method: 'POST', body: JSON.stringify({ action }) });
+  const t = res.torch;
+  document.getElementById('torchMeta').textContent = t.lit ? 'LIT — Held by ' + (t.holder || 'Party') : 'Extinguished';
+  startTorchTicker(t);
+}
+
+async function rollSwFfg() {
+  const pool = {};
+  for (const k of ['ability','proficiency','boost','difficulty','challenge','setback','force']) {
+    pool[k] = parseInt(document.getElementById('d_' + k).value || '0', 10);
+  }
+  await api(`/api/campaigns/${activeCampaign.id}/roll`, { method: 'POST', body: JSON.stringify({ label: document.getElementById('swLabel').value || 'Narrative Check', params: { pool } }) });
+  await loadRolls();
+}
+
+async function rollDrawSteel() {
+  await api(`/api/campaigns/${activeCampaign.id}/roll`, {
+    method: 'POST',
+    body: JSON.stringify({
+      label: document.getElementById('dsLabel').value || 'Power Roll',
+      params: { modifier: parseInt(document.getElementById('dsMod').value || '0', 10), edges: parseInt(document.getElementById('dsEdges').value || '0', 10), banes: parseInt(document.getElementById('dsBanes').value || '0', 10) }
+    })
+  });
+  await loadRolls();
+}
+
+async function rollD20() {
+  await api(`/api/campaigns/${activeCampaign.id}/roll`, {
+    method: 'POST',
+    body: JSON.stringify({
+      label: document.getElementById('d20Label').value || 'Check',
+      expression: document.getElementById('d20Expr').value || '1d20',
+      params: { mode: document.getElementById('d20Mode').value }
+    })
+  });
+  await loadRolls();
+}
+
+async function loadRolls() {
+  const rolls = await api(`/api/campaigns/${activeCampaign.id}/rolls?limit=25`);
+  const feed = document.getElementById('rollFeed');
+  if (!rolls.length) { feed.innerHTML = `<p class="muted">No rolls yet.</p>`; return; }
+  feed.innerHTML = rolls.map(r => `
+    <div class="roll-item">
+      <div class="between"><strong>${esc(r.username)}</strong><span class="muted">${esc(r.label)}</span></div>
+      <div style="margin-top:4px;color:#93c5fd;font-weight:600;">${esc((r.result_json && r.result_json.summary) || r.expression)}</div>
+    </div>
+  `).join('');
+}
+
+async function loadLore() {
+  const cat = document.getElementById('loreCatFilter').value;
+  const rows = await api(`/api/campaigns/${activeCampaign.id}/lore${cat ? '?category=' + cat : ''}`);
+  const el = document.getElementById('loreList');
+  if (!rows.length) { el.innerHTML = `<div class="card"><p class="muted">No lore entries yet.</p></div>`; return; }
+  el.innerHTML = rows.map(l => `
+    <div class="card">
+      <div class="between" style="margin-bottom:6px;">
+        <div class="row"><span class="badge">${esc(l.category)}</span><h3>${esc(l.title)}</h3></div>
+        ${l.gm_only ? '<span class="badge gm">GM ONLY</span>' : ''}
+      </div>
+      <div style="white-space:pre-wrap;font-size:14px;">${esc(l.markdown_body)}</div>
+    </div>
+  `).join('');
+}
+
+async function createLore() {
+  if (!currentUser) return openLoginModal();
+  await api(`/api/campaigns/${activeCampaign.id}/lore`, {
+    method: 'POST',
+    body: JSON.stringify({
+      category: document.getElementById('nlCat').value,
+      title: document.getElementById('nlTitle').value.trim(),
+      markdown_body: document.getElementById('nlBody').value,
+      gm_only: document.getElementById('nlGmOnly').checked,
+    })
+  });
+  closeModal('newLoreModal');
+  await loadLore();
+}
+
+async function searchCompendium() {
+  const q = document.getElementById('compQuery').value.trim();
+  const data = await api(`/api/compendium/search?system_id=${activeCampaign.system_id}&q=${encodeURIComponent(q)}&limit=30`);
+  document.getElementById('compMeta').textContent = `Showing ${data.count} ${SYS_LABELS[activeCampaign.system_id]} entries${q ? ' matching "' + q + '"' : ''}`;
+  document.getElementById('compResults').innerHTML = data.results.map(r => `
+    <div class="card" style="cursor:pointer;" onclick="openCompEntry('${esc(r.id)}')">
+      <div class="between"><div class="row"><span class="badge ${r.system_id}">${esc(r.entry_type)}</span><strong>${esc(r.name)}</strong></div><span class="muted">${esc(r.sourcebook)}</span></div>
+      <p class="muted" style="margin-top:6px;">${esc(r.summary)}</p>
+    </div>
+  `).join('');
+}
+
+async function openCompEntry(id) {
+  const e = await api('/api/compendium/entry/' + encodeURIComponent(id));
+  document.getElementById('emTitle').textContent = e.name;
+  document.getElementById('emMeta').textContent = `${SYS_LABELS[e.system_id]} · ${e.entry_type} · ${e.sourcebook}`;
+  document.getElementById('emBody').textContent = JSON.stringify(e.body, null, 2);
+  openModal('entryModal');
+}
+
+async function loadMembers() {
+  const members = await api(`/api/campaigns/${activeCampaign.id}/members`);
+  const isGm = activeCampaign.my_role === 'gm';
+  document.getElementById('membersList').innerHTML = members.map(m => `
+    <div class="between" style="padding:8px 0;border-bottom:1px solid var(--border);">
+      <div><strong>${esc(m.display_name)}</strong> <span class="muted">@${esc(m.username)}</span> ${m.role === 'gm' ? '<span class="badge gm">GM</span>' : '<span class="badge">Player</span>'}</div>
+      ${isGm ? `<button class="btn sm secondary" onclick="toggleRole('${m.discord_id}','${m.role === 'gm' ? 'player' : 'gm'}')">Make ${m.role === 'gm' ? 'Player' : 'GM'}</button>` : ''}
+    </div>
+  `).join('');
+}
+
+async function toggleRole(discordId, role) {
+  await api(`/api/campaigns/${activeCampaign.id}/members/${encodeURIComponent(discordId)}/role`, { method: 'PUT', body: JSON.stringify({ role }) });
+  await loadMembers();
+}
+
+function connectWS(campaignId) {
+  if (ws) ws.close();
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WebSocket(`${proto}://${location.host}/ws/campaigns/${campaignId}`);
+  const badge = document.getElementById('wsBadge');
+  ws.onopen = () => { badge.textContent = 'Live'; badge.style.background = '#14532d'; badge.style.color = '#86efac'; };
+  ws.onclose = () => { badge.textContent = 'Offline'; };
+  ws.onmessage = (ev) => {
+    const msg = JSON.parse(ev.data);
+    if (msg.type === 'roll') loadRolls();
+    if (msg.type === 'character_updated') loadCharacters();
+    if (msg.type === 'destiny_updated') renderDestinyPips(msg.destiny_pool);
+    if (msg.type === 'torch_updated') startTorchTicker(msg.torch);
+  };
+}
+
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+(async () => {
+  await loadAuth();
+  await Promise.all([loadCompendiumStats(), loadCampaigns()]);
+})();
+</script>
+</body>
+</html>
