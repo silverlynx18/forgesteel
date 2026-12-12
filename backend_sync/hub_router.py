@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import secrets
 import sqlite3
 from pathlib import Path
@@ -693,6 +694,51 @@ def update_lore(
     db.commit()
     db.refresh(entry)
     return entry
+
+
+
+OBSIDIAN_CAMPAIGNS_DIR = Path(os.getenv("OBSIDIAN_CAMPAIGNS_DIR", "/home/owen/vaults/Owen_Knowledge_Graph/Wiki/Campaigns"))
+
+
+@router.post("/api/campaigns/{campaign_id}/lore/sync-obsidian", tags=["Lore"])
+def sync_lore_to_obsidian(
+    campaign_id: str,
+    user: HubUser = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Export campaign lore entries to Obsidian Markdown files under Wiki/Campaigns/<slug>/."""
+    camp = _get_campaign_or_404(db, campaign_id)
+    role = _get_member_role(db, campaign_id, user.discord_id)
+    q = db.query(CampaignLore).filter(CampaignLore.campaign_id == campaign_id, CampaignLore.is_deleted == False)
+    if role != "gm":
+        q = q.filter(CampaignLore.gm_only == False)
+    entries = q.order_by(CampaignLore.category.asc(), CampaignLore.title.asc()).all()
+
+    slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", camp.name).strip("_") or camp.id
+    out_dir = OBSIDIAN_CAMPAIGNS_DIR / slug
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    written = []
+    for e in entries:
+        fname = re.sub(r"[^a-zA-Z0-9 _-]+", "", e.title).strip().replace(" ", "_") or e.id
+        fpath = out_dir / f"{e.category}_{fname}.md"
+        tags = ["ttrpg", camp.system_id, e.category] + (["gm-only"] if e.gm_only else [])
+        md = (
+            f"---\n"
+            f"type: campaign_lore\n"
+            f"campaign: \"{camp.name}\"\n"
+            f"system_id: {camp.system_id}\n"
+            f"category: {e.category}\n"
+            f"gm_only: {str(bool(e.gm_only)).lower()}\n"
+            f"tags: [{', '.join(tags)}]\n"
+            f"---\n\n"
+            f"# {e.title}\n\n"
+            f"{e.markdown_body}\n"
+        )
+        fpath.write_text(md, encoding="utf-8")
+        written.append(str(fpath))
+
+    return {"campaign_id": camp.id, "directory": str(out_dir), "exported_count": len(written), "files": written}
 
 
 # =============================================================================

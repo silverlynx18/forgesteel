@@ -167,3 +167,26 @@ def test_wp03_and_wp05_draw_steel_5e_shadowdark_and_spa_served(hub_client: TestC
     spa = hub_client.get("/forgesteel/")
     assert spa.status_code == 200
     assert "Forge Steel" in spa.text or "root" in spa.text
+
+
+def test_audit_import_and_obsidian_lore_sync(hub_client: TestClient, tmp_path: Path, monkeypatch):
+    import hub_router
+    monkeypatch.setattr(hub_router, "OBSIDIAN_CAMPAIGNS_DIR", tmp_path / "obsidian_campaigns")
+
+    assert hub_client.post("/api/auth/dev-login", json={"discord_id": "disc-owen", "username": "owen", "display_name": "Owen"}).status_code == 200
+    c = hub_client.post("/api/campaigns", json={"name": "Audit Test Campaign", "system_id": "draw-steel"}).json()
+
+    # Test .ds-hero import
+    ds_hero = {"name": "Imported Rachet", "ancestry": {"name": "Wode Elf"}, "class": {"name": "Shadow", "level": 2}}
+    imp = hub_client.post(f"/api/campaigns/{c['id']}/characters/import", json={"format": "ds-hero", "content": ds_hero, "player_name": "Owen"})
+    assert imp.status_code == 201
+    assert imp.json()["name"] == "Imported Rachet"
+    assert imp.json()["summary_json"]["class"] == "Shadow"
+
+    # Test Obsidian lore export
+    assert hub_client.post(f"/api/campaigns/{c['id']}/lore", json={"category": "faction", "title": "Black Ash Guild", "markdown_body": "Secret guild notes", "gm_only": True}).status_code == 201
+    sync = hub_client.post(f"/api/campaigns/{c['id']}/lore/sync-obsidian")
+    assert sync.status_code == 200
+    data = sync.json()
+    assert data["exported_count"] == 1
+    assert Path(data["files"][0]).exists()

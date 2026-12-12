@@ -106,6 +106,7 @@
       </div>
       <div class="row">
         <a id="dsFullAppBtn" href="/forgesteel/" target="_blank" class="btn sm secondary" style="display:none;">Open Forge Steel Sheet Builder</a>
+        <button class="btn sm secondary" onclick="openImportModal()">Import Sheet (.ds-hero / XML / JSON)</button>
         <button class="btn sm" onclick="openNewCharModal()">+ Character</button>
       </div>
     </div>
@@ -142,7 +143,7 @@
                 <option value="handout">Handouts</option>
               </select>
             </div>
-            <button class="btn sm" onclick="openModal('newLoreModal')">+ New Lore Entry</button>
+            <div class="row"><button class="btn sm secondary" onclick="syncLoreObsidian()">Sync Lore to Obsidian</button><button class="btn sm" onclick="openModal('newLoreModal')">+ New Lore Entry</button></div>
           </div>
           <div class="grid" id="loreList"></div>
         </div>
@@ -221,7 +222,7 @@
       <input id="cmName" class="input" placeholder="Character Name" />
       <input id="cmPlayer" class="input" placeholder="Player Name (display only — open collaborative editing)" />
       <input id="cmPortrait" class="input" placeholder="Portrait URL (optional)" />
-      <input id="cmMini" class="input" placeholder="Meshy 3D Mini path/URL (optional)" />
+      <div class="row"><input id="cmMini" class="input" style="flex:1;" placeholder="Meshy 3D Mini path/URL (optional)" /><select id="cmMiniPicker" class="input" style="width:210px;" onchange="if(this.value) document.getElementById('cmMini').value=this.value"><option value="">Pick Meshy Mini...</option></select></div>
       <label class="muted">Summary JSON (species/ancestry, class/career, level, key stats)</label>
       <textarea id="cmSummary" class="input" rows="3"></textarea>
       <label class="muted">Full Native Sheet JSON</label>
@@ -253,6 +254,24 @@
     <div class="between" style="margin-bottom: 10px;"><h3 id="emTitle"></h3><button class="btn sm secondary" onclick="closeModal('entryModal')">Close</button></div>
     <p class="muted" id="emMeta" style="margin-bottom: 10px;"></p>
     <pre class="json" id="emBody"></pre>
+  </div>
+</div>
+
+
+<div class="modal-backdrop" id="importModal">
+  <div class="modal">
+    <div class="between" style="margin-bottom: 12px;"><h3>Import Character Sheet</h3><button class="btn sm secondary" onclick="closeModal('importModal')">Close</button></div>
+    <div class="grid">
+      <select id="impFormat" class="input">
+        <option value="ds-hero">Draw Steel (.ds-hero / JSON)</option>
+        <option value="oggdude-xml">FFG Star Wars (OggDude .xml)</option>
+        <option value="json">D&amp;D 5e / Shadowdark / Generic (.json)</option>
+      </select>
+      <input id="impPlayer" class="input" placeholder="Player Name (optional)" />
+      <input id="impFile" type="file" class="input" onchange="loadImportFile(event)" />
+      <textarea id="impContent" class="input" rows="7" placeholder="Or paste .ds-hero JSON / OggDude XML here..."></textarea>
+      <button class="btn" onclick="submitImport()">Import Character</button>
+    </div>
   </div>
 </div>
 
@@ -423,17 +442,23 @@ async function loadCharacters() {
     grid.innerHTML = `<div class="card"><p class="muted">No characters yet. Click "+ Character" to add one.</p></div>`;
     return;
   }
+  window._charsById = Object.fromEntries(chars.map(c => [c.id, c]));
   grid.innerHTML = chars.map(ch => {
     const sum = Object.entries(ch.summary_json || {}).filter(([,v]) => v !== '' && v !== null).map(([k,v]) => `<span><strong>${esc(k)}:</strong> ${esc(typeof v === 'object' ? JSON.stringify(v) : v)}</span>`).join(' · ');
+    const trackers = renderQuickTrackers(ch);
     return `
       <div class="card">
         <div class="between" style="margin-bottom:6px;">
           <h3>${esc(ch.name)}</h3>
-          <button class="btn sm secondary" onclick='editCharacter(${JSON.stringify(ch).replace(/'/g, "&#39;")})'>Edit Sheet</button>
+          <div class="row">
+            <button class="btn sm secondary" onclick="exportCharacter('${ch.id}')">Export</button>
+            <button class="btn sm secondary" onclick="editCharacter(window._charsById['${ch.id}'])">Edit</button>
+          </div>
         </div>
         <p class="muted" style="margin-bottom:8px;">Player: ${esc(ch.player_name || 'Shared')} · Last edited by ${esc(ch.updated_by || 'system')}</p>
-        <div class="muted" style="font-size:12px;margin-bottom:8px;">${sum || 'Click Edit Sheet to populate stats'}</div>
-        ${ch.mini_model_path ? `<a class="btn sm secondary" href="${esc(ch.mini_model_path)}" target="_blank">3D Mini Model</a>` : ''}
+        <div class="muted" style="font-size:12px;margin-bottom:8px;">${sum || 'Click Edit to populate stats'}</div>
+        ${trackers}
+        ${ch.mini_model_path ? `<div style="margin-top:8px;"><a class="btn sm secondary" href="${esc(ch.mini_model_path)}" target="_blank">3D Mini Model / STL</a></div>` : ''}
       </div>
     `;
   }).join('');
@@ -544,7 +569,15 @@ function renderSystemTools() {
           </div>
         </div>
         <button class="btn" onclick="rollDrawSteel()">Roll 2d10 Power Roll</button>
+      </div>
+      <div class="card" style="margin-top:14px;">
+        <div class="between" style="margin-bottom:10px;">
+          <h3>Shared Party Retainers &amp; Resource Pool</h3>
+          <button class="btn sm secondary" onclick="loadDrawSteelRetainers()">Refresh</button>
+        </div>
+        <div id="dsRetainersBox" class="muted">Loading retainers...</div>
       </div>`;
+    loadDrawSteelRetainers();
   } else if (sys === 'shadowdark') {
     const t = (activeCampaign.state_json && activeCampaign.state_json.torch_live) || { lit: false, remaining_seconds: 3600, formatted: '60:00', holder: '' };
     el.innerHTML = `
@@ -752,7 +785,108 @@ function connectWS(campaignId) {
 
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
+
+function renderQuickTrackers(ch) {
+  const sys = ch.system_id;
+  const s = ch.summary_json || {};
+  const fields = sys === 'draw-steel' ? [['stamina', s.stamina ?? 20], ['recoveries', s.recoveries ?? 8], ['surges', s.surges ?? 0]]
+    : sys === 'sw-ffg' ? [['wounds', s.wounds ?? 0], ['strain', s.strain ?? 0], ['credits', s.credits ?? 0]]
+    : sys === 'shadowdark' ? [['hp', s.hp ?? 6], ['torches', s.torches ?? 2]]
+    : [['hp', s.hp ?? 12], ['ac', s.ac ?? 15]];
+  return `<div class="row" style="margin-top:6px;">` + fields.map(([k, v]) => `
+    <span class="badge" style="gap:6px;padding:4px 8px;">
+      <span>${k}: <strong>${v}</strong></span>
+      <button class="btn sm secondary" style="padding:1px 6px;" onclick="bumpStat('${ch.id}','${k}',-1)">-</button>
+      <button class="btn sm secondary" style="padding:1px 6px;" onclick="bumpStat('${ch.id}','${k}',1)">+</button>
+    </span>
+  `).join('') + `</div>`;
+}
+
+async function bumpStat(charId, key, delta) {
+  if (!currentUser) return openLoginModal();
+  const ch = window._charsById[charId];
+  if (!ch) return;
+  const next = { ...(ch.summary_json || {}) };
+  next[key] = Math.max(0, Number(next[key] ?? 0) + delta);
+  await api(`/api/campaigns/${activeCampaign.id}/characters/${charId}`, { method: 'PUT', body: JSON.stringify({ summary_json: next }) });
+  await loadCharacters();
+}
+
+function exportCharacter(charId) {
+  const ch = window._charsById[charId];
+  if (!ch) return;
+  const blob = new Blob([JSON.stringify(ch.sheet_json || ch, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  const ext = ch.system_id === 'draw-steel' ? '.ds-hero' : '.json';
+  a.download = (ch.name || 'character').replace(/[^a-z0-9_-]/gi, '_') + ext;
+  a.click();
+}
+
+function openImportModal() {
+  if (!currentUser) return openLoginModal();
+  const fmt = activeCampaign.system_id === 'draw-steel' ? 'ds-hero' : activeCampaign.system_id === 'sw-ffg' ? 'oggdude-xml' : 'json';
+  document.getElementById('impFormat').value = fmt;
+  document.getElementById('impPlayer').value = currentUser.display_name;
+  document.getElementById('impContent').value = '';
+  openModal('importModal');
+}
+
+function loadImportFile(ev) {
+  const f = ev.target.files[0];
+  if (!f) return;
+  const reader = new FileReader();
+  reader.onload = () => { document.getElementById('impContent').value = reader.result; };
+  reader.readAsText(f);
+}
+
+async function submitImport() {
+  const format = document.getElementById('impFormat').value;
+  const content = document.getElementById('impContent').value.trim();
+  const player_name = document.getElementById('impPlayer').value.trim() || currentUser.display_name;
+  if (!content) return alert('Select a file or paste content first.');
+  try {
+    await api(`/api/campaigns/${activeCampaign.id}/characters/import`, { method: 'POST', body: JSON.stringify({ format, content, player_name }) });
+    closeModal('importModal');
+    await loadCharacters();
+  } catch (e) { alert('Import failed: ' + e.message); }
+}
+
+async function loadDrawSteelRetainers() {
+  const box = document.getElementById('dsRetainersBox');
+  if (!box) return;
+  try {
+    const rets = await api('/api/retainers');
+    if (!rets.length) { box.innerHTML = '<p class="muted">No shared retainers yet.</p>'; return; }
+    box.innerHTML = rets.map(r => `
+      <div style="padding:10px;border:1px solid var(--border);border-radius:8px;margin-bottom:8px;background:var(--panel2);">
+        <div class="between"><strong>${esc(r.name)}</strong><span class="badge draw-steel">${esc(r.role || 'Retainer')} Lv ${r.level || 1}</span></div>
+        <div class="muted" style="font-size:12px;margin-top:4px;">Stamina: ${r.current_stamina ?? r.max_stamina ?? '-'}/${r.max_stamina ?? '-'} · Speed: ${r.speed ?? '-'}</div>
+      </div>
+    `).join('');
+  } catch (e) { box.textContent = 'Could not load retainers: ' + e.message; }
+}
+
+async function syncLoreObsidian() {
+  if (!currentUser) return openLoginModal();
+  try {
+    const res = await api(`/api/campaigns/${activeCampaign.id}/lore/sync-obsidian`, { method: 'POST' });
+    alert(`Synced ${res.exported_count} lore note(s) to Obsidian: ${res.directory}`);
+  } catch (e) { alert(e.message); }
+}
+
+async function loadMeshyMinisPicker() {
+  try {
+    const data = await api('/api/minis');
+    const sel = document.getElementById('cmMiniPicker');
+    if (!sel) return;
+    sel.innerHTML = '<option value="">Pick Meshy Mini (' + data.count + ')...</option>' +
+      (data.files || []).map(f => `<option value="${esc(f.url)}">${esc(f.relative_path)}</option>`).join('');
+  } catch {}
+}
+
 (async () => {
+  loadMeshyMinisPicker();
   await loadAuth();
   await Promise.all([loadCompendiumStats(), loadCampaigns()]);
 })();
