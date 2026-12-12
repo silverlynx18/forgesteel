@@ -86,6 +86,7 @@ from systems import (
     update_torch_state,
 )
 from lifecycle_router import lifecycle_router
+from scheduling_router import scheduling_router
 
 
 
@@ -1044,3 +1045,5 @@ async def campaign_ws(websocket: WebSocket, campaign_id: str):
 
 
 router.include_router(lifecycle_router)
+
+router.include_router(scheduling_router)

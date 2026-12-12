@@ -569,3 +569,82 @@ class RecapResponse(BaseModel):
     updated_by: Optional[str] = None
     created_at: datetime
     updated_at: datetime
+
+
+class SchedulePoll(Base):
+    """When2Meet / LettuceMeet-style session scheduling poll with Google Calendar & Discord voting."""
+    __tablename__ = "schedule_polls"
+
+    id = Column(String(64), primary_key=True, default=lambda: new_id("poll-"))
+    campaign_id = Column(String(64), ForeignKey("campaigns.id", ondelete="CASCADE"), nullable=False, index=True)
+    title = Column(String(200), nullable=False)
+    timezone_name = Column(String(64), default="America/New_York", nullable=False)
+    duration_minutes = Column(Integer, default=180, nullable=False)
+    min_players = Column(Integer, default=3, nullable=False)
+    slots_json = Column(JSON, default=list, nullable=False)
+    vote_options_json = Column(JSON, default=list, nullable=False)
+    status = Column(String(24), default="collecting", nullable=False)
+    confirmed_slot = Column(String(64), nullable=True)
+    discord_channel_id = Column(String(64), nullable=True)
+    discord_message_id = Column(String(64), nullable=True)
+    notes = Column(Text, default="", nullable=False)
+    created_by = Column(String(64), nullable=True)
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class ScheduleAvailability(Base):
+    """Individual player's available slots for a SchedulePoll."""
+    __tablename__ = "schedule_availability"
+    __table_args__ = (
+        UniqueConstraint("poll_id", "discord_id", name="uq_poll_user_avail"),
+    )
+
+    id = Column(String(64), primary_key=True, default=lambda: new_id("avl-"))
+    poll_id = Column(String(64), ForeignKey("schedule_polls.id", ondelete="CASCADE"), nullable=False, index=True)
+    discord_id = Column(String(64), nullable=False)
+    display_name = Column(String(128), nullable=False)
+    available_slots_json = Column(JSON, default=list, nullable=False)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
+
+
+class ScheduleVote(Base):
+    """Player vote on top candidate times (synced with Discord poll)."""
+    __tablename__ = "schedule_votes"
+    __table_args__ = (
+        UniqueConstraint("poll_id", "discord_id", "slot", name="uq_poll_user_slot_vote"),
+    )
+
+    id = Column(String(64), primary_key=True, default=lambda: new_id("vot-"))
+    poll_id = Column(String(64), ForeignKey("schedule_polls.id", ondelete="CASCADE"), nullable=False, index=True)
+    discord_id = Column(String(64), nullable=False)
+    display_name = Column(String(128), nullable=False)
+    slot = Column(String(64), nullable=False)
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+
+
+class SchedulePollCreate(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+    timezone_name: str = "America/New_York"
+    duration_minutes: int = Field(180, ge=30, le=720)
+    min_players: int = Field(3, ge=1, le=20)
+    slots_json: List[str] = Field(default_factory=list)
+    notes: str = ""
+    discord_channel_id: Optional[str] = None
+
+
+class AvailabilitySubmit(BaseModel):
+    available_slots: List[str] = Field(default_factory=list)
+
+
+class IcsImportRequest(BaseModel):
+    ics_url: Optional[str] = None
+    ics_text: Optional[str] = None
+
+
+class VoteSubmit(BaseModel):
+    slot: str = Field(..., min_length=1, max_length=64)
+
+
+class ConfirmPollRequest(BaseModel):
+    slot: str = Field(..., min_length=1, max_length=64)

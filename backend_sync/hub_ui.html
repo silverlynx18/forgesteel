@@ -83,15 +83,42 @@
       </div>
     </div>
 
-    <div class="row" style="margin-bottom: 14px;" id="systemFilterBar">
+    <div class="row" style="margin-bottom: 14px; flex-wrap:wrap;" id="systemFilterBar">
       <button class="pill-btn active" onclick="filterSystem('', this)">All Systems</button>
       <button class="pill-btn" onclick="filterSystem('draw-steel', this)">Draw Steel</button>
-      <button class="pill-btn" onclick="filterSystem('sw-ffg', this)">FFG Star Wars</button>
+      <button class="pill-btn" onclick="filterSystem('sw-ffg', this)">Star Wars FFG</button>
+      <button class="pill-btn" onclick="filterSystem('sw-d6', this)">Star Wars D6</button>
       <button class="pill-btn" onclick="filterSystem('dnd-5e', this)">D&amp;D 5e</button>
       <button class="pill-btn" onclick="filterSystem('shadowdark', this)">Shadowdark</button>
+      <button class="pill-btn" onclick="filterSystem('dolmenwood', this)">Dolmenwood</button>
+      <button class="pill-btn" onclick="filterSystem('avatar-legends', this)">Avatar Legends</button>
     </div>
 
-    <div class="grid grid-3" id="campaignGrid"></div>
+    <div class="tabs" style="margin-bottom: 14px;">
+      <button class="tab active" id="lobbyTabCampaigns" onclick="switchLobbyTab('campaigns', this)">Campaigns</button>
+      <button class="tab" id="lobbyTabCharacters" onclick="switchLobbyTab('characters', this)">Character Pool (Unfiltered / West Marches)</button>
+    </div>
+
+    <div id="lobby-campaigns">
+      <div class="grid grid-3" id="campaignGrid"></div>
+    </div>
+
+    <div id="lobby-characters" style="display:none;">
+      <div class="card" style="margin-bottom:14px;">
+        <div class="between" style="flex-wrap:wrap; gap:10px;">
+          <div class="row" style="flex:1;">
+            <input id="poolSearchInput" class="input" style="max-width:300px;" placeholder="Filter characters or player names..." oninput="loadCharacterPool()" />
+            <span class="muted" id="poolCountLabel"></span>
+          </div>
+          <div class="row">
+            <input id="poolFileInput" type="file" accept=".pdf,.ds-hero,.xml,.json" style="display:none;" onchange="uploadPoolSheetFile()" />
+            <button class="btn sm secondary" onclick="document.getElementById('poolFileInput').click()">Upload Sheet (.pdf / .ds-hero / .xml)</button>
+            <button class="btn sm" onclick="quickAddPoolCharacter()">+ Quick Add Character</button>
+          </div>
+        </div>
+      </div>
+      <div class="grid grid-3" id="characterPoolGrid"></div>
+    </div>
   </div>
 
   <!-- CAMPAIGN WORKSPACE VIEW -->
@@ -103,6 +130,7 @@
         <span id="campSysBadge" class="badge"></span>
         <span id="campRoleBadge" class="badge gm" style="display:none;">GM</span>
         <span class="muted" id="campInvite"></span>
+        <span id="playingAsBadge" class="badge" style="display:none; background:#1d4ed8;"></span>
       </div>
       <div class="row">
         <a id="dsFullAppBtn" href="/forgesteel/" target="_blank" class="btn sm secondary" style="display:none;">Open Forge Steel Sheet Builder</a>
@@ -119,6 +147,7 @@
       <button class="tab" onclick="switchTab('lore', this)">Lore Wiki</button>
       <button class="tab" onclick="switchTab('recaps', this)">Session Recaps</button>
       <button class="tab" onclick="switchTab('compendium', this)">Compendium</button>
+      <button class="tab" onclick="switchTab('schedule', this)">Schedule &amp; Votes</button>
       <button class="tab" onclick="switchTab('members', this)">GMs &amp; Party</button>
     </div>
 
@@ -240,6 +269,23 @@
           </div>
           <div class="muted" id="compMeta" style="margin-bottom: 10px;"></div>
           <div class="grid" id="compResults"></div>
+        </div>
+
+        <!-- SYMBIOTIC SCHEDULE & VOTES (When2Meet + Google Calendar + Discord) -->
+        <div id="tab-schedule" style="display:none;">
+          <div class="card" style="margin-bottom:14px;">
+            <div class="between" style="flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+              <h3>Session Availability Poll &amp; Discord Voting</h3>
+              <a id="campIcsLink" href="#" target="_blank" class="btn sm secondary">Subscribe Campaign .ics (Google Calendar)</a>
+            </div>
+            <div class="row" style="flex-wrap:wrap; gap:8px;">
+              <input id="pollTitle" class="input" style="flex:1; min-width:200px;" placeholder="Poll title (e.g. Next Draw Steel Session)" />
+              <input id="pollDur" type="number" value="180" min="30" max="720" class="input" style="width:95px;" title="Duration (min)" />
+              <input id="pollMin" type="number" value="3" min="1" max="12" class="input" style="width:80px;" title="Min players" />
+              <button class="btn sm" onclick="createSchedulePoll()">+ Create Availability Poll</button>
+            </div>
+          </div>
+          <div id="pollsList" class="grid"></div>
         </div>
 
         <!-- MEMBERS & MULTI-GM -->
@@ -433,6 +479,8 @@ function filterSystem(sys, btn) {
   document.querySelectorAll('#systemFilterBar .pill-btn').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
   renderCampaigns();
+
+  if (currentLobbyTab === 'characters') loadCharacterPool();
 }
 
 async function loadCampaigns() {
@@ -517,10 +565,11 @@ async function openCampaign(id) {
 }
 
 function switchTab(name, btn) {
-  ['party','combat','lifecycle','tools','lore','recaps','compendium','members'].forEach(t => document.getElementById('tab-' + t).style.display = t === name ? 'block' : 'none');
+  ['party','combat','lifecycle','tools','lore','recaps','compendium','schedule','members'].forEach(t => document.getElementById('tab-' + t).style.display = t === name ? 'block' : 'none');
   if (name === 'combat') loadEncounters();
   if (name === 'lifecycle') { loadCharterUI(); loadClocks(); loadLedger(); }
   if (name === 'recaps') loadRecaps();
+  if (name === 'schedule') loadSchedulePolls();
   document.querySelectorAll('.tabs .tab').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
 }
@@ -1351,6 +1400,230 @@ async function createRecap() {
   document.getElementById('recGmNotes').value = '';
   document.getElementById('recHighlights').value = '';
   await loadRecaps();
+}
+
+
+// =========================================================================
+// System-First Lobby (Campaigns + Unfiltered Character Pool) & Play-As-Char
+// =========================================================================
+let currentLobbyTab = 'campaigns';
+let activeCharacter = null;
+
+function switchLobbyTab(tab, btn) {
+  currentLobbyTab = tab;
+  document.querySelectorAll('#lobbyView .tab').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  document.getElementById('lobby-campaigns').style.display = tab === 'campaigns' ? 'block' : 'none';
+  document.getElementById('lobby-characters').style.display = tab === 'characters' ? 'block' : 'none';
+  if (tab === 'characters') loadCharacterPool();
+}
+
+async function loadCharacterPool() {
+  const q = (document.getElementById('poolSearchInput') && document.getElementById('poolSearchInput').value.trim()) || '';
+  const params = new URLSearchParams();
+  if (typeof activeSystemFilter !== 'undefined' && activeSystemFilter) params.set('system_id', activeSystemFilter);
+  if (q) params.set('q', q);
+  const chars = await api('/api/characters' + (params.toString() ? '?' + params.toString() : ''));
+  const lbl = document.getElementById('poolCountLabel');
+  if (lbl) lbl.textContent = `${chars.length} character(s) in pool`;
+  const grid = document.getElementById('characterPoolGrid');
+  if (!chars.length) {
+    grid.innerHTML = '<div class="card muted">No characters in this system pool yet. Upload a sheet (.pdf, .ds-hero, .xml) or click "+ Quick Add Character".</div>';
+    return;
+  }
+  grid.innerHTML = chars.map(ch => `
+    <div class="card">
+      <div class="between" style="margin-bottom:6px;">
+        <h3 style="margin:0;">${esc(ch.name)}</h3>
+        <span class="badge sys-${esc(ch.system_id)}">${esc(ch.system_id)}</span>
+      </div>
+      <div class="muted" style="font-size:12px; margin-bottom:8px;">
+        Player: <strong>${esc(ch.player_name || 'Unassigned')}</strong> &middot; ${esc(ch.campaign_name || 'West Marches Pool')}
+      </div>
+      <div class="muted" style="font-size:12px; margin-bottom:10px;">
+        ${Object.entries(ch.summary_json || {}).slice(0, 4).map(([k,v]) => `<span>${esc(k)}: <strong>${esc(String(v))}</strong></span>`).join(' &middot; ')}
+      </div>
+      <div class="row">
+        <button class="btn sm" onclick="enterAsCharacter('${ch.campaign_id}', '${ch.id}', '${esc(ch.name).replace(/'/g, "\'")}')">Play as ${esc(ch.name)} &rarr;</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+async function enterAsCharacter(campaignId, charId, charName) {
+  activeCharacter = { id: charId, name: charName, campaign_id: campaignId };
+  await openCampaign(campaignId);
+  const b = document.getElementById('playingAsBadge');
+  if (b) {
+    b.style.display = 'inline-block';
+    b.textContent = 'Playing as: ' + charName;
+  }
+}
+
+async function quickAddPoolCharacter() {
+  const sys = (typeof activeSystemFilter !== 'undefined' && activeSystemFilter) || 'draw-steel';
+  const name = prompt(`Character name for ${sys} unfiltered pool:`);
+  if (!name) return;
+  const player = prompt('Player name (e.g. Will, Pono, Catherine, Seb, Owen):', '') || '';
+  await api(`/api/systems/${sys}/characters`, {
+    method: 'POST',
+    body: JSON.stringify({ name, player_name: player, summary_json: { pool: 'West Marches' } })
+  });
+  await loadCharacterPool();
+}
+
+async function uploadPoolSheetFile() {
+  const input = document.getElementById('poolFileInput');
+  if (!input.files || !input.files.length) return;
+  const sys = (typeof activeSystemFilter !== 'undefined' && activeSystemFilter) || 'draw-steel';
+  const fd = new FormData();
+  fd.append('file', input.files[0]);
+  const r = await fetch(`/api/systems/${sys}/upload-sheet`, { method: 'POST', body: fd, credentials: 'include' });
+  if (!r.ok) {
+    alert('Upload failed (sign in first via top right!).');
+  } else {
+    const ch = await r.json();
+    alert(`Imported ${ch.name} into ${sys} Character Pool!`);
+    await loadCharacterPool();
+  }
+  input.value = '';
+}
+
+// =========================================================================
+// Symbiotic Scheduler (When2Meet Heatmap + Google Calendar .ics + Discord)
+// =========================================================================
+async function loadSchedulePolls() {
+  const icsLink = document.getElementById('campIcsLink');
+  if (icsLink) icsLink.href = `/api/campaigns/${activeCampaign.id}/calendar.ics`;
+  const polls = await api(`/api/campaigns/${activeCampaign.id}/polls`);
+  const box = document.getElementById('pollsList');
+  if (!polls.length) {
+    box.innerHTML = '<div class="card muted">No scheduling polls yet. Create one above — friends can auto-fill from Google Calendar (.ics) or click free slots, then send the top times to Discord for voting!</div>';
+    return;
+  }
+  box.innerHTML = polls.map(item => {
+    const p = item.poll;
+    const myAvail = (item.respondents.find(r => currentUser && r.discord_id === currentUser.discord_id) || {}).available_slots || [];
+    const maxCount = Math.max(1, ...item.heatmap.map(h => h.count));
+    return `
+      <div class="card">
+        <div class="between" style="margin-bottom:10px; flex-wrap:wrap; gap:8px;">
+          <div>
+            <h3>${esc(p.title)} <span class="badge">${esc(p.status)}</span></h3>
+            <span class="muted">${p.duration_minutes} min &middot; Min ${p.min_players} players &middot; ${item.respondents.length} responded</span>
+          </div>
+          <div class="row">
+            <button class="btn sm secondary" onclick="importGoogleIcs('${p.id}')">Auto-Fill from Google Calendar (.ics)</button>
+            <button class="btn sm" onclick="sendTopTimesToDiscord('${p.id}')">Send Top Times to Discord Vote</button>
+          </div>
+        </div>
+
+        ${p.confirmed_slot ? `
+          <div style="padding:10px; border-radius:8px; background:rgba(16,185,129,0.2); border:1px solid rgba(16,185,129,0.5); margin-bottom:10px;" class="between">
+            <strong>Confirmed Session: ${esc(p.confirmed_slot)} (${esc(p.timezone_name)})</strong>
+            <a href="${esc(p.google_calendar_url || '#')}" target="_blank" class="btn sm">+ Add to Google Calendar</a>
+          </div>` : ''}
+
+        <div class="muted" style="font-size:12px; margin-bottom:6px;">Click slots you are FREE (green border = GM free; darker fill = more overlap):</div>
+        <div class="row" style="flex-wrap:wrap; gap:6px; margin-bottom:12px;">
+          ${item.heatmap.map(h => {
+            const mine = myAvail.includes(h.slot);
+            const alpha = h.count ? (0.15 + 0.55 * (h.count / maxCount)).toFixed(2) : '0.05';
+            const border = h.gm_available ? '2px solid #10b981' : (mine ? '2px solid #818cf8' : '1px solid var(--border)');
+            return `<button class="btn sm secondary" style="background:rgba(99,102,241,${alpha}); border:${border};"
+              title="${esc(h.players.join(', ') || 'No one yet')}"
+              onclick="toggleAvailabilitySlot('${p.id}', '${h.slot}', ${JSON.stringify(myAvail).replace(/"/g, '&quot;')})">
+              ${esc(h.slot.replace('T', ' '))} (${h.count})
+            </button>`;
+          }).join('')}
+        </div>
+
+        <div style="border-top:1px solid var(--border); padding-top:10px;">
+          <strong style="font-size:13px;">Top Overlapping Times (Vote or Confirm):</strong>
+          <div class="grid" style="margin-top:8px;">
+            ${item.top_slots.map(t => `
+              <div class="between" style="padding:8px; border:1px solid var(--border); border-radius:8px;">
+                <div>
+                  <strong>${esc(t.slot.replace('T', ' '))}</strong>
+                  <span class="badge">${t.count} free</span>
+                  <span class="badge">${t.votes} vote(s)</span>
+                  ${t.gm_available ? '<span class="badge" style="background:#065f46;">GM Free</span>' : ''}
+                  <span class="muted" style="font-size:12px;">${esc(t.players.join(', '))}</span>
+                </div>
+                <div class="row">
+                  <button class="btn sm secondary" onclick="votePollSlot('${p.id}', '${t.slot}')">Vote</button>
+                  <button class="btn sm" onclick="confirmPollSlot('${p.id}', '${t.slot}')">Confirm</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+async function createSchedulePoll() {
+  const title = document.getElementById('pollTitle').value.trim() || 'Next Session';
+  await api(`/api/campaigns/${activeCampaign.id}/polls`, {
+    method: 'POST',
+    body: JSON.stringify({
+      title,
+      duration_minutes: Number(document.getElementById('pollDur').value || 180),
+      min_players: Number(document.getElementById('pollMin').value || 3),
+    })
+  });
+  document.getElementById('pollTitle').value = '';
+  await loadSchedulePolls();
+}
+
+async function toggleAvailabilitySlot(pollId, slot, currentMine) {
+  const set = new Set(currentMine || []);
+  if (set.has(slot)) set.delete(slot); else set.add(slot);
+  await api(`/api/campaigns/${activeCampaign.id}/polls/${pollId}/availability`, {
+    method: 'PUT',
+    body: JSON.stringify({ available_slots: Array.from(set) })
+  });
+  await loadSchedulePolls();
+}
+
+async function importGoogleIcs(pollId) {
+  const url = prompt('Paste your Google Calendar "Secret address in iCal format" (.ics URL):');
+  if (!url) return;
+  const res = await api(`/api/campaigns/${activeCampaign.id}/polls/${pollId}/import-ics`, {
+    method: 'POST',
+    body: JSON.stringify({ ics_url: url.trim() })
+  });
+  alert(`Google Calendar synced! Parsed ${res.ics_import.busy_events_parsed} events -> auto-filled ${res.ics_import.free_slots_filled} free slots.`);
+  await loadSchedulePolls();
+}
+
+async function sendTopTimesToDiscord(pollId) {
+  const res = await api(`/api/campaigns/${activeCampaign.id}/polls/${pollId}/post-discord-vote`, {
+    method: 'POST',
+    body: JSON.stringify({})
+  });
+  alert(`Vote opened! Delivery: ${res.discord_delivery}
+
+Preview:
+${res.discord_preview}`);
+  await loadSchedulePolls();
+}
+
+async function votePollSlot(pollId, slot) {
+  await api(`/api/campaigns/${activeCampaign.id}/polls/${pollId}/vote`, {
+    method: 'POST',
+    body: JSON.stringify({ slot })
+  });
+  await loadSchedulePolls();
+}
+
+async function confirmPollSlot(pollId, slot) {
+  const res = await api(`/api/campaigns/${activeCampaign.id}/polls/${pollId}/confirm`, {
+    method: 'POST',
+    body: JSON.stringify({ slot })
+  });
+  alert(`Session confirmed for ${slot}! Added to campaign .ics feed & Next Session.`);
+  await loadSchedulePolls();
 }
 
 </script>
