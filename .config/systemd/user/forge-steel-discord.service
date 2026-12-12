@@ -1,0 +1,17 @@
+[Unit]
+Description=Forge Steel Discord Companion Bot (secondary bridge)
+After=owen-forgesteel.service
+Wants=owen-forgesteel.service
+
+[Service]
+Type=simple
+Environment=XDG_RUNTIME_DIR=/run/user/%U
+EnvironmentFile=%h/apps/forgesteel/.env
+EnvironmentFile=-%h/worktrees/meshy-roster-discord-compendium-20261212/.env
+WorkingDirectory=%h/worktrees/meshy-roster-discord-compendium-20261212
+ExecStart=%h/apps/forgesteel/.venv/bin/python backend_sync/discord_bot.py
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
