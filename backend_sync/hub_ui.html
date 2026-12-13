@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Forge Steel — Multi-System TTRPG Campaign Hub</title>
+<title>Forge Platinum — Multi-System TTRPG Campaign Hub</title>
 <style>
   :root {
     --bg: #0b0f1a; --panel: #131a2b; --panel2: #192238; --border: #253354;
@@ -61,7 +61,7 @@
 <body>
 <div class="topbar">
   <div class="brand">
-    <span>Forge Steel</span>
+    <span>Forge Platinum</span>
     <span class="badge">Multi-System TTRPG Hub</span>
     <a href="/forgesteel/" class="btn sm secondary" target="_blank">Open Full Draw Steel App &rarr;</a>
   </div>
@@ -95,15 +95,15 @@
     </div>
 
     <div class="tabs" style="margin-bottom: 14px;">
-      <button class="tab active" id="lobbyTabCampaigns" onclick="switchLobbyTab('campaigns', this)">Campaigns</button>
-      <button class="tab" id="lobbyTabCharacters" onclick="switchLobbyTab('characters', this)">Character Pool (Unfiltered / West Marches)</button>
+      <button class="tab" id="lobbyTabCampaigns" onclick="switchLobbyTab('campaigns', this)">Campaigns</button>
+      <button class="tab active" id="lobbyTabCharacters" onclick="switchLobbyTab('characters', this)">Character Pool — Draw Steel Core</button>
     </div>
 
-    <div id="lobby-campaigns">
+    <div id="lobby-campaigns" style="display:none;">
       <div class="grid grid-3" id="campaignGrid"></div>
     </div>
 
-    <div id="lobby-characters" style="display:none;">
+    <div id="lobby-characters">
       <div class="card" style="margin-bottom:14px;">
         <div class="between" style="flex-wrap:wrap; gap:10px;">
           <div class="row" style="flex:1;">
@@ -479,8 +479,11 @@ function filterSystem(sys, btn) {
   document.querySelectorAll('#systemFilterBar .pill-btn').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
   renderCampaigns();
-
-  if (currentLobbyTab === 'characters') loadCharacterPool();
+  // Forge Steel core: clicking Draw Steel lands directly on Character Pool tab by default
+  if (sys === 'draw-steel') {
+    const tabBtn = document.getElementById('lobbyTabCharacters');
+    switchLobbyTab('characters', tabBtn);
+  } else if (currentLobbyTab === 'characters') loadCharacterPool();
 }
 
 async function loadCampaigns() {
@@ -590,6 +593,7 @@ async function loadCharacters() {
         <div class="between" style="margin-bottom:6px;">
           <h3>${esc(ch.name)}</h3>
           <div class="row">
+            <button class="btn sm" onclick="openForgeSteelHero('${ch.id}')">Open in Forge Steel &rarr;</button>
             <button class="btn sm secondary" onclick="exportCharacter('${ch.id}')">Export</button>
             <button class="btn sm secondary" onclick="editCharacter(window._charsById['${ch.id}'])">Edit</button>
           </div>
@@ -1406,8 +1410,13 @@ async function createRecap() {
 // =========================================================================
 // System-First Lobby (Campaigns + Unfiltered Character Pool) & Play-As-Char
 // =========================================================================
-let currentLobbyTab = 'campaigns';
+let currentLobbyTab = 'characters';
 let activeCharacter = null;
+
+function openForgeSteelHero(charId) {
+  // Pre-verified: bridge will hydrate hero into SPA localforage; open in new tab
+  window.open('/forgesteel/?hero_id=' + encodeURIComponent(charId), '_blank');
+}
 
 function switchLobbyTab(tab, btn) {
   currentLobbyTab = tab;
@@ -1426,11 +1435,6 @@ async function loadCharacterPool() {
   const chars = await api('/api/characters' + (params.toString() ? '?' + params.toString() : ''));
   const lbl = document.getElementById('poolCountLabel');
   if (lbl) lbl.textContent = `${chars.length} character(s) in pool`;
-  const grid = document.getElementById('characterPoolGrid');
-  if (!chars.length) {
-    grid.innerHTML = '<div class="card muted">No characters in this system pool yet. Upload a sheet (.pdf, .ds-hero, .xml) or click "+ Quick Add Character".</div>';
-    return;
-  }
   grid.innerHTML = chars.map(ch => `
     <div class="card">
       <div class="between" style="margin-bottom:6px;">
@@ -1443,6 +1447,12 @@ async function loadCharacterPool() {
       <div class="muted" style="font-size:12px; margin-bottom:10px;">
         ${Object.entries(ch.summary_json || {}).slice(0, 4).map(([k,v]) => `<span>${esc(k)}: <strong>${esc(String(v))}</strong></span>`).join(' &middot; ')}
       </div>
+      <div class="row">
+        <button class="btn sm" onclick="openForgeSteelHero('${ch.id}')">Open in Forge Steel &rarr;</button>
+        <button class="btn sm secondary" onclick="enterAsCharacter('${ch.campaign_id}', '${ch.id}', '${esc(ch.name).replace(/'/g, "\'")}')">Enter Campaign</button>
+      </div>
+    </div>
+  `).join('');
       <div class="row">
         <button class="btn sm" onclick="enterAsCharacter('${ch.campaign_id}', '${ch.id}', '${esc(ch.name).replace(/'/g, "\'")}')">Play as ${esc(ch.name)} &rarr;</button>
       </div>

@@ -838,6 +838,10 @@ def transfer_party_resources(
 
 
 
+# Mount Forge Steel SPA Bridge (hero hydration + save-back for ?hero_id)
+from forgesteel_bridge import router as forgesteel_bridge_router
+app.include_router(forgesteel_bridge_router)
+
 # Mount Multi-System TTRPG Hub API Router (WP01-WP05)
 app.include_router(hub_router)
 

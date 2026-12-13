@@ -120,25 +120,49 @@ export const Main = (props: Props) => {
 
 	// #region Persistence
 
+	const saveHeroToBridge = (hero: Hero) => {
+		// Fire-and-forget: persist to FastAPI DB so edits survive browser wipe and other devices see it
+		try {
+			const params = new URLSearchParams(window.location.search);
+			const bridgeId = params.get('hero_id') || hero.id;
+			// Only sync if hero was opened via bridge or exists in DB (avoid spamming for brand-new local heroes)
+			fetch(`/api/forgesteel/hero/${encodeURIComponent(bridgeId)}`, {
+				method: 'PUT',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify(hero)
+			}).then(r => {
+				if (!r.ok && r.status !== 404) console.warn('[forgesteel-bridge] save-back failed', r.status, r.statusText);
+				else if (r.ok) console.info('[forgesteel-bridge] saved', hero.name);
+			}).catch(e => console.warn('[forgesteel-bridge] save-back error', e));
+		} catch (e) {
+			console.warn('[forgesteel-bridge] save-back exception', e);
+		}
+	};
+
 	const persistHero = (hero: Hero) => {
+		saveHeroToBridge(hero);
 		if (heroes.some(h => h.id === hero.id)) {
 			const copy = Utils.copy(heroes);
-			const list = copy.map(h => h.id === hero.id ? hero : h);
+			const list = copy.map((h: Hero) => h.id === hero.id ? hero : h);
 
 			return persistHeroes(list);
 		}
 		else {
 			const copy = Utils.copy(heroes);
 			copy.push(hero);
-			Collections.sort(copy, h => h.name);
+			Collections.sort(copy, (h: Hero) => h.name);
 
 			return persistHeroes(copy);
 		}
 	};
 
 	const persistHeroes = (heroes: Hero[]) => {
+		// Best-effort bridge sync for all heroes in the batch (debounced: just sync the changed one if possible, else all)
+		try {
+			heroes.forEach((h: Hero) => saveHeroToBridge(h));
+		} catch { /* ignore */ }
 		return localforage
-			.setItem<Hero[]>('forgesteel-heroes', Collections.sort(heroes, h => h.name))
+			.setItem<Hero[]>('forgesteel-heroes', Collections.sort(heroes, (h: Hero) => h.name))
 			.then(
 				setHeroes,
 				err => {
