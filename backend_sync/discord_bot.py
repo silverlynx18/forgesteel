@@ -74,6 +74,25 @@ def run_bot() -> None:
         print(f"Forge Steel Companion Bot connected as {client.user} (Hub: {HUB_API_BASE})")
 
     @client.event
+    async def on_member_join(member):
+        if member.bot:
+            return
+        from backend_sync.database import SessionLocal
+        from backend_sync.auth_discord import upsert_user
+        db = SessionLocal()
+        try:
+            avatar_url = str(member.display_avatar.url) if member.display_avatar else None
+            upsert_user(
+                db,
+                discord_id=str(member.id),
+                username=member.name,
+                display_name=member.display_name,
+                avatar_url=avatar_url,
+            )
+        finally:
+            db.close()
+
+    @client.event
     async def on_message(message):
         if message.author.bot:
             return

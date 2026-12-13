@@ -316,7 +316,7 @@
     <div class="between" style="margin-bottom: 12px;"><h3>Sign In</h3><button class="btn sm secondary" onclick="closeModal('loginModal')">Close</button></div>
     <div id="discordBtnWrap" style="margin-bottom: 14px;"></div>
     <div style="border-top:1px solid var(--border); padding-top:14px;">
-      <p class="muted" style="margin-bottom: 10px;">Quick Friend Sign-In (LAN / Tailscale — pick your handle):</p>
+      <div id="quickFriendSection"><p class="muted" style="margin-bottom: 10px;">Quick Friend Sign-In (LAN / Tailscale — pick your handle):</p>
       <div class="grid">
         <input id="devHandle" class="input" placeholder="Discord username (e.g. owen, will, alex)" />
         <input id="devDisplay" class="input" placeholder="Display name (optional)" />
@@ -434,6 +434,14 @@ function closeModal(id) { document.getElementById(id).classList.remove('open'); 
 
 async function loadAuth() {
   const me = await api('/api/auth/me');
+  if (me.public_discord_only) {
+    const qf = document.getElementById('quickFriendSection');
+    if (qf) qf.style.display = 'none';
+    if (!me.authenticated) {
+      const m = document.getElementById('authModal');
+      if (m) m.classList.add('open');
+    }
+  }
   currentUser = me.user;
   discordConfigured = me.discord_oauth_configured;
   const bar = document.getElementById('authBar');

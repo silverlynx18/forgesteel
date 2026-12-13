@@ -167,3 +167,35 @@ def get_current_user(user: Optional[HubUser] = Depends(get_optional_user)) -> Hu
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required. Sign in with Discord.")
     return user
+
+
+def is_public_edge_request(request: Request) -> bool:
+    """Return True when traffic arrives via the public Cloudflare Tunnel edge."""
+    host = (request.headers.get("host") or "").split(":")[0].lower()
+    return bool(
+        request.headers.get("cf-connecting-ip")
+        or request.headers.get("cf-ray")
+        or host == "games.ryuns.net"
+    )
+
+
+async def verify_bot_guild_membership(discord_id: str, db: Session) -> bool:
+    """Verify user is a member of at least one Discord guild the Forge Platinum bot belongs to."""
+    if db.query(HubUser).filter(HubUser.discord_id == discord_id).first():
+        return True
+    bot_token = os.getenv("DISCORD_BOT_TOKEN", "").strip()
+    if not bot_token:
+        return False
+    headers = {"Authorization": f"Bot {bot_token}"}
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        guilds_resp = await client.get(f"{DISCORD_API_BASE}/users/@me/guilds", headers=headers)
+        if guilds_resp.status_code != 200:
+            return False
+        for g in guilds_resp.json():
+            gid = g.get("id")
+            if not gid:
+                continue
+            mem_resp = await client.get(f"{DISCORD_API_BASE}/guilds/{gid}/members/{discord_id}", headers=headers)
+            if mem_resp.status_code == 200:
+                return True
+    return False

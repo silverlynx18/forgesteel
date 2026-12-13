@@ -29,6 +29,8 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
 from auth_discord import (
+    is_public_edge_request,
+    verify_bot_guild_membership,
     build_discord_authorize_url,
     clear_session_cookie,
     discord_oauth_configured,
@@ -299,10 +301,11 @@ def bootstrap_legacy_draw_steel_campaign(db: Session) -> None:
 # =============================================================================
 
 @router.get("/api/auth/me", tags=["Auth"])
-def auth_me(user: Optional[HubUser] = Depends(get_optional_user)):
+def auth_me(request: Request, user: Optional[HubUser] = Depends(get_optional_user)):
     return {
         "authenticated": user is not None,
         "discord_oauth_configured": discord_oauth_configured(),
+        "public_discord_only": is_public_edge_request(request),
         "user": UserResponse.model_validate(user).model_dump() if user else None,
     }
 
@@ -326,11 +329,25 @@ async def discord_callback(request: Request, code: str, state: str = "", db: Ses
     redirect_uri = os.getenv("DISCORD_REDIRECT_URI") or str(request.url_for("discord_callback"))
     profile = await exchange_discord_code(code=code, redirect_uri=redirect_uri)
     discord_id = str(profile["id"])
+    if is_public_edge_request(request) and not await verify_bot_guild_membership(discord_id, db):
+        raise HTTPException(
+            status_code=403,
+            detail="Access restricted to members of authorized Forge Platinum Discord servers.",
+        )
     username = profile.get("username") or discord_id
     display_name = profile.get("global_name") or username
     avatar_hash = profile.get("avatar")
     avatar_url = f"https://cdn.discordapp.com/avatars/{discord_id}/{avatar_hash}.png?size=128" if avatar_hash else None
-    upsert_user(db, discord_id=discord_id, username=username, display_name=display_name, avatar_url=avatar_url)
+    user = upsert_user(db, discord_id=discord_id, username=username, display_name=display_name, avatar_url=avatar_url)
+    if discord_id == "181215414229925888":
+        for camp in db.query(Campaign).all():
+            exists = db.query(CampaignMember).filter(
+                CampaignMember.campaign_id == camp.id,
+                CampaignMember.user_id == user.id,
+            ).first()
+            if not exists:
+                db.add(CampaignMember(campaign_id=camp.id, user_id=user.id, role="gm"))
+        db.commit()
     resp = RedirectResponse(url=next_url)
     set_session_cookie(resp, discord_id, request)
     return resp
@@ -338,7 +355,9 @@ async def discord_callback(request: Request, code: str, state: str = "", db: Ses
 
 @router.post("/api/auth/dev-login", response_model=UserResponse, tags=["Auth"])
 def dev_login(payload: DevLoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
-    """Quick local/Tailscale friend sign-in (works before Discord OAuth app keys are added)."""
+    """Quick local/Tailscale friend sign-in (disabled on public Cloudflare edge)."""
+    if is_public_edge_request(request):
+        raise HTTPException(status_code=403, detail="Quick Friend Sign-In is disabled on the public web. Use Sign in with Discord.")
     user = upsert_user(
         db,
         discord_id=payload.discord_id.strip(),

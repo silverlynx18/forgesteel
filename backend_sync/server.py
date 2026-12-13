@@ -12,7 +12,8 @@ from contextlib import asynccontextmanager
 from typing import List, Optional
 from datetime import datetime
 
-from fastapi import FastAPI, Depends, HTTPException, Query, status
+from fastapi import FastAPI, Depends, HTTPException, Query, Request, status
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 
@@ -70,11 +71,46 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="Forge Steel Central Hero & Retainer Database",
+    title="Forge Platinum — Multi-System TTRPG Campaign Hub",
     description="Central database extension for Forge Steel supporting shared party retainers, multi-hero association, and offline sync.",
     version="1.0.0",
     lifespan=lifespan,
 )
+
+
+@app.middleware("http")
+async def enforce_public_discord_session(request: Request, call_next):
+    """On public Cloudflare edge, require a valid Discord server-member session for /api/* routes."""
+    from auth_discord import is_public_edge_request, verify_session
+    from hub_models import HubUser
+
+    path = request.url.path
+    if is_public_edge_request(request) and path.startswith("/api/"):
+        allowed_public = (
+            path == "/api/health"
+            or path == "/api/auth/me"
+            or path == "/api/auth/discord/login"
+            or path == "/api/auth/discord/callback"
+            or path == "/api/auth/logout"
+            or path.endswith("/calendar.ics")
+        )
+        if not allowed_public:
+            discord_id = verify_session(request.cookies.get("fs_hub_session"))
+            if not discord_id:
+                return JSONResponse(status_code=401, content={"detail": "Sign in with Discord required."})
+            db_dep = app.dependency_overrides.get(get_db, get_db)
+            db_gen = db_dep()
+            db = next(db_gen)
+            try:
+                member = db.query(HubUser).filter(HubUser.discord_id == discord_id).first()
+                if not member:
+                    return JSONResponse(status_code=403, content={"detail": "Discord server membership required."})
+            finally:
+                try:
+                    next(db_gen)
+                except StopIteration:
+                    pass
+    return await call_next(request)
 
 # Enable CORS for browser local client integration
 app.add_middleware(
