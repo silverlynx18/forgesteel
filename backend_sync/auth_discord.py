@@ -25,6 +25,7 @@ SESSION_TTL_SECONDS = 60 * 60 * 24 * 30  # 30 days
 DISCORD_AUTH_URL = "https://discord.com/api/oauth2/authorize"
 DISCORD_TOKEN_URL = "https://discord.com/api/oauth2/token"
 DISCORD_ME_URL = "https://discord.com/api/users/@me"
+DISCORD_API_BASE = "https://discord.com/api/v10"
 
 
 def _session_secret() -> bytes:

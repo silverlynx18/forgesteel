@@ -343,10 +343,10 @@ async def discord_callback(request: Request, code: str, state: str = "", db: Ses
         for camp in db.query(Campaign).all():
             exists = db.query(CampaignMember).filter(
                 CampaignMember.campaign_id == camp.id,
-                CampaignMember.user_id == user.id,
+                CampaignMember.discord_id == user.discord_id,
             ).first()
             if not exists:
-                db.add(CampaignMember(campaign_id=camp.id, user_id=user.id, role="gm"))
+                db.add(CampaignMember(campaign_id=camp.id, discord_id=user.discord_id, role="gm"))
         db.commit()
     resp = RedirectResponse(url=next_url)
     set_session_cookie(resp, discord_id, request)
