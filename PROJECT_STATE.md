@@ -1,0 +1,1 @@
+/home/owen/vaults/Owen_Knowledge_Graph/Projects/forgesteel/STATE.md
