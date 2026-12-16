@@ -91,11 +91,16 @@ def run_db_verification(db_path: Path) -> dict[str, Any]:
                 except Exception as exc:
                     json_errors.append(f"{tbl}.{row[0]}.{col}: {exc}")
 
+        fk_by_table: dict[str, int] = {}
+        for item in fk_issues:
+            tbl_name = str(item.get("table", "unknown"))
+            fk_by_table[tbl_name] = fk_by_table.get(tbl_name, 0) + 1
         ok = (quick == ["ok"]) and (len(fk_issues) == 0) and (len(json_errors) == 0)
         return {
             "status": "PASS" if ok else "WARN",
             "quick_check": quick,
             "foreign_key_issues": len(fk_issues),
+            "fk_by_table": fk_by_table,
             "json_blobs_checked": json_checked,
             "json_errors": json_errors[:10],
             "checked_at_utc": datetime.now(tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
