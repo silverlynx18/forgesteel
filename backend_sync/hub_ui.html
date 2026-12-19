@@ -600,7 +600,7 @@ async function loadCharacters() {
         <div class="between" style="margin-bottom:6px;">
           <h3>${esc(ch.name)}</h3>
           <div class="row">
-            <button class="btn sm" onclick="openForgeSteelHero('${ch.id}')">Open in Forge Steel &rarr;</button>
+            ${ch.system_id === 'draw-steel' ? `<button class="btn sm" onclick="openForgeSteelHero('${ch.id}')">Open in Forge Steel &rarr;</button>` : ''}
             <button class="btn sm secondary" onclick="exportCharacter('${ch.id}')">Export</button>
             <button class="btn sm secondary" onclick="editCharacter(window._charsById['${ch.id}'])">Edit</button>
           </div>
