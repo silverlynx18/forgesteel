@@ -63,7 +63,6 @@
   <div class="brand">
     <span>Forge Platinum</span>
     <span class="badge">Multi-System TTRPG Hub</span>
-    <a href="/forgesteel/" class="btn sm secondary" target="_blank">Open Full Draw Steel App &rarr;</a>
   </div>
   <div class="row" id="authBar"></div>
 </div>
@@ -1458,11 +1457,6 @@ async function loadCharacterPool() {
       <div class="row">
         <button class="btn sm" onclick="openForgeSteelHero('${ch.id}')">Open in Forge Steel &rarr;</button>
         <button class="btn sm secondary" onclick="enterAsCharacter('${ch.campaign_id}', '${ch.id}', '${esc(ch.name).replace(/'/g, "\'")}')">Enter Campaign</button>
-      </div>
-    </div>
-  `).join('');
-      <div class="row">
-        <button class="btn sm" onclick="enterAsCharacter('${ch.campaign_id}', '${ch.id}', '${esc(ch.name).replace(/'/g, "\'")}')">Play as ${esc(ch.name)} &rarr;</button>
       </div>
     </div>
   `).join('');
