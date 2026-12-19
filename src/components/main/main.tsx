@@ -78,6 +78,7 @@ import { TerrainModal } from '../modals/terrain/terrain-modal';
 import { Title } from '../../models/title';
 import { Utils } from '../../utils/utils';
 import { WelcomePage } from '../pages/welcome/welcome-page';
+import { BackendStorage } from '../../utils/backend-storage.ts';
 import localforage from 'localforage';
 import { useErrorListener } from '../../hooks/use-error-listener';
 import { useMediaQuery } from '../../hooks/use-media-query';
@@ -120,56 +121,39 @@ export const Main = (props: Props) => {
 
 	// #region Persistence
 
-	const saveHeroToBridge = (hero: Hero) => {
-		// Fire-and-forget: persist to FastAPI DB so edits survive browser wipe and other devices see it
-		try {
-			const params = new URLSearchParams(window.location.search);
-			const bridgeId = params.get('hero_id') || hero.id;
-			// Only sync if hero was opened via bridge or exists in DB (avoid spamming for brand-new local heroes)
-			fetch(`/api/forgesteel/hero/${encodeURIComponent(bridgeId)}`, {
-				method: 'PUT',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify(hero)
-			}).then(r => {
-				if (!r.ok && r.status !== 404) console.warn('[forgesteel-bridge] save-back failed', r.status, r.statusText);
-				else if (r.ok) console.info('[forgesteel-bridge] saved', hero.name);
-			}).catch(e => console.warn('[forgesteel-bridge] save-back error', e));
-		} catch (e) {
-			console.warn('[forgesteel-bridge] save-back exception', e);
-		}
-	};
-
 	const persistHero = (hero: Hero) => {
-		saveHeroToBridge(hero);
-		if (heroes.some(h => h.id === hero.id)) {
-			const copy = Utils.copy(heroes);
-			const list = copy.map((h: Hero) => h.id === hero.id ? hero : h);
+		const copy = Utils.copy(heroes);
+		const list = heroes.some(h => h.id === hero.id)
+			? copy.map((h: Hero) => h.id === hero.id ? hero : h)
+			: [ ...copy, hero ];
+		const sorted = Collections.sort(list, (h: Hero) => h.name);
 
-			return persistHeroes(list);
-		}
-		else {
-			const copy = Utils.copy(heroes);
-			copy.push(hero);
-			Collections.sort(copy, (h: Hero) => h.name);
-
-			return persistHeroes(copy);
-		}
+		return BackendStorage.saveHero(hero)
+			.then(() => localforage.setItem<Hero[]>('forgesteel-heroes', sorted))
+			.then(
+				() => setHeroes(sorted),
+				err => {
+					console.error(err);
+					notify.error({
+						message: 'Error saving hero',
+						description: String(err),
+						placement: 'top'
+					});
+				}
+			);
 	};
 
-	const persistHeroes = (heroes: Hero[]) => {
-		// Best-effort bridge sync for all heroes in the batch (debounced: just sync the changed one if possible, else all)
-		try {
-			heroes.forEach((h: Hero) => saveHeroToBridge(h));
-		} catch { /* ignore */ }
+	const persistHeroes = (nextHeroes: Hero[]) => {
+		const sorted = Collections.sort(nextHeroes, (h: Hero) => h.name);
 		return localforage
-			.setItem<Hero[]>('forgesteel-heroes', Collections.sort(heroes, (h: Hero) => h.name))
+			.setItem<Hero[]>('forgesteel-heroes', sorted)
 			.then(
 				setHeroes,
 				err => {
 					console.error(err);
 					notify.error({
 						message: 'Error saving heroes',
-						description: err,
+						description: String(err),
 						placement: 'top'
 					});
 				}
@@ -177,15 +161,15 @@ export const Main = (props: Props) => {
 	};
 
 	const persistPlaybook = (playbook: Playbook) => {
-		return localforage
-			.setItem<Playbook>('forgesteel-playbook', playbook)
+		return BackendStorage.saveStateKey('playbook', playbook)
+			.then(() => localforage.setItem<Playbook>('forgesteel-playbook', playbook))
 			.then(
-				setPlaybook,
+				() => setPlaybook(playbook),
 				err => {
 					console.error(err);
 					notify.error({
 						message: 'Error saving playbook',
-						description: err,
+						description: String(err),
 						placement: 'top'
 					});
 				}
@@ -193,15 +177,15 @@ export const Main = (props: Props) => {
 	};
 
 	const persistSession = (session: Playbook) => {
-		return localforage
-			.setItem<Playbook>('forgesteel-session', session)
+		return BackendStorage.saveStateKey('session', session)
+			.then(() => localforage.setItem<Playbook>('forgesteel-session', session))
 			.then(
-				setSession,
+				() => setSession(session),
 				err => {
 					console.error(err);
 					notify.error({
 						message: 'Error saving session',
-						description: err,
+						description: String(err),
 						placement: 'top'
 					});
 				}
@@ -214,15 +198,15 @@ export const Main = (props: Props) => {
 	};
 
 	const persistHomebrewSourcebooks = (homebrew: Sourcebook[]) => {
-		return localforage
-			.setItem<Sourcebook[]>('forgesteel-homebrew-settings', homebrew)
+		return BackendStorage.saveStateKey('homebrewSourcebooks', homebrew)
+			.then(() => localforage.setItem<Sourcebook[]>('forgesteel-homebrew-settings', homebrew))
 			.then(
-				setHomebrewSourcebooks,
+				() => setHomebrewSourcebooks(homebrew),
 				err => {
 					console.error(err);
 					notify.error({
 						message: 'Error saving sourcebooks',
-						description: err,
+						description: String(err),
 						placement: 'top'
 					});
 				}
@@ -230,15 +214,15 @@ export const Main = (props: Props) => {
 	};
 
 	const persistHiddenSourcebookIDs = (ids: string[]) => {
-		return localforage
-			.setItem<string[]>('forgesteel-hidden-setting-ids', ids)
+		return BackendStorage.saveStateKey('hiddenSourcebookIDs', ids)
+			.then(() => localforage.setItem<string[]>('forgesteel-hidden-setting-ids', ids))
 			.then(
-				setHiddenSourcebookIDs,
+				() => setHiddenSourcebookIDs(ids),
 				err => {
 					console.error(err);
 					notify.error({
 						message: 'Error saving hidden sourcebooks',
-						description: err,
+						description: String(err),
 						placement: 'top'
 					});
 				}
@@ -246,15 +230,15 @@ export const Main = (props: Props) => {
 	};
 
 	const persistOptions = (options: Options) => {
-		return localforage
-			.setItem<Options>('forgesteel-options', options)
+		return BackendStorage.saveStateKey('options', options)
+			.then(() => localforage.setItem<Options>('forgesteel-options', options))
 			.then(
-				setOptions,
+				() => setOptions(options),
 				err => {
 					console.error(err);
 					notify.error({
 						message: 'Error saving options',
-						description: err,
+						description: String(err),
 						placement: 'top'
 					});
 				}
@@ -281,6 +265,7 @@ export const Main = (props: Props) => {
 		const stayInFolder = copy.some(h => h.folder === hero.folder);
 		navigation.goToHeroList(stayInFolder ? hero.folder : undefined);
 
+		BackendStorage.deleteHero(hero.id).catch(err => console.error('Error deleting hero:', err));
 		persistHeroes(copy);
 	};
 

@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from database import get_db
-from hub_models import CampaignCharacter, Campaign, new_id, utcnow
+from hub_models import CampaignCharacter, Campaign, AppStateEntry, new_id, utcnow
 from sqlalchemy.orm.attributes import flag_modified
 
 router = APIRouter(prefix="/api/forgesteel", tags=["ForgeSteel Bridge"])
@@ -213,27 +213,41 @@ def _extract_summary_from_hero(hero: Dict[str, Any]) -> Dict[str, Any]:
 
 @router.get("/hero/{character_id}")
 def get_forge_hero(character_id: str, db: Session = Depends(get_db)):
-    """Hydrate a single character into a Forge Steel Hero JSON (for ?hero_id= hydration)."""
+    """Fetch a single character as native Forge Steel Hero JSON."""
     char = db.query(CampaignCharacter).filter(
         CampaignCharacter.id == character_id, CampaignCharacter.is_deleted == False
     ).first()
     if not char:
         raise HTTPException(status_code=404, detail=f"Character '{character_id}' not found")
+    folder_map = _build_folder_map(db)
     hero = _synthesize_forge_hero(char)
+    hero["folder"] = folder_map.get(char.campaign_id, char.campaign_id or "")
     return {"character": {"id": char.id, "name": char.name, "campaign_id": char.campaign_id, "system_id": char.system_id}, "hero": hero}
 
 
 @router.put("/hero/{character_id}")
 def save_forge_hero(character_id: str, hero: Dict[str, Any], db: Session = Depends(get_db)):
-    """Persist edits from SPA back to DB characters.sheet_json.
-
-    Accepts full Hero JSON as body (any shape with at least name/id). Updates name, sheet_json, summary_json.
-    """
+    """Upsert full native Forge Steel Hero JSON directly in SQLite."""
     char = db.query(CampaignCharacter).filter(
         CampaignCharacter.id == character_id, CampaignCharacter.is_deleted == False
     ).first()
     if not char:
-        raise HTTPException(status_code=404, detail=f"Character '{character_id}' not found")
+        camp_id = _resolve_campaign_id(db, hero.get("folder"))
+        new_name = (hero.get("name") or "Unnamed Hero").strip() if isinstance(hero.get("name"), str) else "Unnamed Hero"
+        char = CampaignCharacter(
+            id=character_id,
+            campaign_id=camp_id,
+            system_id="draw-steel",
+            name=new_name or "Unnamed Hero",
+            player_name="Forge Steel",
+            sheet_json=hero,
+            summary_json=_extract_summary_from_hero(hero),
+            updated_by="forgesteel-spa",
+        )
+        db.add(char)
+        db.commit()
+        db.refresh(char)
+        return {"status": "created", "character_id": char.id, "name": char.name}
 
     # Update name if provided
     new_name = hero.get("name")
@@ -297,3 +311,99 @@ def diagnose_forge_bridge(db: Session = Depends(get_db)):
         "bridge": "ok",
         "endpoints": ["/api/forgesteel/hero/{id} GET", "/api/forgesteel/hero/{id} PUT", "/api/forgesteel/heroes GET", "/api/forgesteel/diagnose GET"],
     }
+
+
+ALLOWED_STATE_KEYS = {
+    "homebrewSourcebooks",
+    "hiddenSourcebookIDs",
+    "playbook",
+    "session",
+    "options",
+}
+
+
+def _build_folder_map(db: Session) -> Dict[str, str]:
+    """Map campaign IDs to clean human-readable folder labels for Forge Steel's Hero List."""
+    campaigns = db.query(Campaign).filter(Campaign.is_deleted == False).all()
+    return {c.id: c.name for c in campaigns}
+
+
+def _resolve_campaign_id(db: Session, folder: Optional[str]) -> str:
+    """Resolve a Forge Steel hero folder name back to a campaign_id (or default Draw Steel campaign)."""
+    if folder:
+        by_id = db.query(Campaign).filter(Campaign.id == folder, Campaign.is_deleted == False).first()
+        if by_id:
+            return by_id.id
+        by_name = db.query(Campaign).filter(Campaign.name == folder, Campaign.is_deleted == False).first()
+        if by_name:
+            return by_name.id
+    default_camp = (
+        db.query(Campaign)
+        .filter(Campaign.system_id == "draw-steel", Campaign.is_deleted == False)
+        .order_by(Campaign.created_at.asc())
+        .first()
+    )
+    return default_camp.id if default_camp else "sovereign-vanguard-draw-steel"
+
+
+@router.get("/state")
+def get_native_forgesteel_state(db: Session = Depends(get_db)):
+    """Load complete Forge Steel React SPA state directly from SQLite (replaces localforage bridge)."""
+    folder_map = _build_folder_map(db)
+    chars = (
+        db.query(CampaignCharacter)
+        .filter(
+            CampaignCharacter.is_deleted == False,
+            CampaignCharacter.system_id == "draw-steel",
+        )
+        .order_by(CampaignCharacter.name.asc())
+        .all()
+    )
+    heroes = []
+    for c in chars:
+        h = _synthesize_forge_hero(c)
+        h["folder"] = folder_map.get(c.campaign_id, c.campaign_id or "")
+        heroes.append(h)
+
+    entries = db.query(AppStateEntry).all()
+    state_map = {e.key: e.value_json for e in entries}
+    return {
+        "heroes": heroes,
+        "homebrewSourcebooks": state_map.get("homebrewSourcebooks") or [],
+        "hiddenSourcebookIDs": state_map.get("hiddenSourcebookIDs") or [],
+        "playbook": state_map.get("playbook"),
+        "session": state_map.get("session"),
+        "options": state_map.get("options"),
+    }
+
+
+@router.put("/state/{state_key}")
+def put_native_forgesteel_state(state_key: str, payload: Dict[str, Any], db: Session = Depends(get_db)):
+    """Persist a Forge Steel SPA state key (playbook, session, homebrewSourcebooks, hiddenSourcebookIDs, options)."""
+    if state_key not in ALLOWED_STATE_KEYS:
+        raise HTTPException(status_code=400, detail=f"Unsupported state key '{state_key}'")
+    value = payload.get("value")
+    entry = db.query(AppStateEntry).filter(AppStateEntry.key == state_key).first()
+    if entry:
+        entry.value_json = value
+        flag_modified(entry, "value_json")
+        entry.updated_at = utcnow()
+    else:
+        entry = AppStateEntry(key=state_key, value_json=value)
+        db.add(entry)
+    db.commit()
+    return {"status": "saved", "key": state_key}
+
+
+@router.delete("/hero/{character_id}")
+def delete_forge_hero(character_id: str, db: Session = Depends(get_db)):
+    """Soft-delete a hero from SQLite when deleted inside Forge Steel."""
+    char = db.query(CampaignCharacter).filter(
+        CampaignCharacter.id == character_id, CampaignCharacter.is_deleted == False
+    ).first()
+    if not char:
+        raise HTTPException(status_code=404, detail=f"Character '{character_id}' not found")
+    char.is_deleted = True
+    char.updated_at = utcnow()
+    db.commit()
+    return {"status": "deleted", "character_id": character_id}

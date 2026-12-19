@@ -122,7 +122,7 @@ app.add_middleware(
 )
 
 
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 @app.get("/api/health", tags=["Health"])
 @app.get("/health", tags=["Health"])
@@ -136,9 +136,22 @@ def health_check():
 
 
 @app.get("/", response_class=HTMLResponse, tags=["Web UI"])
-def serve_multi_system_hub():
+def serve_native_forgesteel():
+    dist_index = Path(__file__).resolve().parent.parent / "dist" / "index.html"
+    if dist_index.exists():
+        return HTMLResponse(content=dist_index.read_text(encoding="utf-8"))
     ui_path = Path(__file__).resolve().parent / "hub_ui.html"
     return HTMLResponse(content=ui_path.read_text(encoding="utf-8"))
+
+@app.get("/legacy-hub", response_class=HTMLResponse, tags=["Web UI"])
+def serve_legacy_hub():
+    ui_path = Path(__file__).resolve().parent / "hub_ui.html"
+    return HTMLResponse(content=ui_path.read_text(encoding="utf-8"))
+
+@app.get("/forgesteel", include_in_schema=False)
+@app.get("/forgesteel/", include_in_schema=False)
+def redirect_old_forgesteel_root():
+    return RedirectResponse(url="/", status_code=302)
 
 @app.get("/legacy-dashboard", response_class=HTMLResponse, tags=["Web UI"])
 def serve_forgesteel_dashboard(db: Session = Depends(get_db)):
@@ -881,9 +894,12 @@ app.include_router(forgesteel_bridge_router)
 # Mount Multi-System TTRPG Hub API Router (WP01-WP05)
 app.include_router(hub_router)
 
-# Mount built upstream Forge Steel React SPA at /forgesteel/
+# Mount built native Forge Steel React SPA assets at /assets (and /forgesteel/assets for legacy links)
 _DIST_DIR = Path(__file__).resolve().parent.parent / "dist"
 if _DIST_DIR.exists():
+    _DIST_ASSETS = _DIST_DIR / "assets"
+    if _DIST_ASSETS.exists():
+        app.mount("/assets", StaticFiles(directory=str(_DIST_ASSETS)), name="forgesteel-assets")
     app.mount("/forgesteel", StaticFiles(directory=str(_DIST_DIR), html=True), name="forgesteel-spa")
 
 

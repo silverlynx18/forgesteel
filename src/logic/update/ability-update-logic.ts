@@ -42,7 +42,7 @@ export class AbilityUpdateLogic {
 			ability.strained = '';
 		}
 
-		if (ability.alternateEffects.length > 0) {
+		if (ability.alternateEffects && ability.alternateEffects.length > 0) {
 			ability.alternateEffects.forEach(ae => {
 				ability.sections.push(FactoryLogic.createAbilitySectionField({
 					name: 'Alternate Effect',
@@ -52,7 +52,7 @@ export class AbilityUpdateLogic {
 			ability.alternateEffects = [];
 		}
 
-		if (ability.spend.length > 0) {
+		if (ability.spend && ability.spend.length > 0) {
 			ability.spend.forEach(spend => {
 				ability.sections.push(FactoryLogic.createAbilitySectionField({
 					name: spend.name || 'Spend',
@@ -64,7 +64,7 @@ export class AbilityUpdateLogic {
 			ability.spend = [];
 		}
 
-		if (ability.persistence.length > 0) {
+		if (ability.persistence && ability.persistence.length > 0) {
 			ability.persistence.forEach(persist => {
 				ability.sections.push(FactoryLogic.createAbilitySectionField({
 					name: 'Persist',

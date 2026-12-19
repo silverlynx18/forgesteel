@@ -648,3 +648,12 @@ class VoteSubmit(BaseModel):
 
 class ConfirmPollRequest(BaseModel):
     slot: str = Field(..., min_length=1, max_length=64)
+
+
+class AppStateEntry(Base):
+    """Key-value persistence for native Forge Steel SPA state (playbook, session, sourcebooks, options)."""
+    __tablename__ = "app_state"
+
+    key = Column(String(128), primary_key=True)
+    value_json = Column(JSON, nullable=True)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow, nullable=False)
