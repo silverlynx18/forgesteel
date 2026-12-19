@@ -26,6 +26,7 @@ export const CampaignStudioPage = (props: Props) => {
 	const [ rolls, setRolls ] = useState<HubRoll[]>([]);
 	const [ clocks, setClocks ] = useState<HubClock[]>([]);
 	const [ ledger, setLedger ] = useState<HubLedgerEntry[]>([]);
+	const [ activeEncounterId, setActiveEncounterId ] = useState<string>('');
 	const [ combatants, setCombatants ] = useState<HubCombatant[]>([]);
 	const [ lore, setLore ] = useState<HubLore[]>([]);
 
@@ -53,16 +54,18 @@ export const CampaignStudioPage = (props: Props) => {
 				HubApi.listRolls(campaignId).catch(() => []),
 				HubApi.listClocks(campaignId).catch(() => []),
 				HubApi.listLedger(campaignId).catch(() => []),
-				HubApi.listCombatants(campaignId).catch(() => []),
+				HubApi.listEncounters(campaignId).catch(() => []),
 				HubApi.listLore(campaignId).catch(() => [])
 			]);
 			setCampaign(c);
-			setChars(ch);
-			setRolls(rl);
-			setClocks(cl);
-			setLedger(lg);
-			setCombatants(cb);
-			setLore(lr);
+			setChars(Array.isArray(ch) ? ch : []);
+			setRolls(Array.isArray(rl) ? rl : []);
+			setClocks(Array.isArray(cl) ? cl : []);
+			setLedger(Array.isArray(lg) ? lg : ((lg as { entries?: HubLedgerEntry[]; items?: HubLedgerEntry[] })?.entries || (lg as { items?: HubLedgerEntry[] })?.items || []));
+			const encList = Array.isArray(cb) ? cb : [];
+			setActiveEncounterId(encList[0]?.id || '');
+			setCombatants(encList[0]?.combatants || []);
+			setLore(Array.isArray(lr) ? lr : []);
 			if (!rollExpr) {
 				setRollExpr(getSystemDef(c.system_id).defaultRollExpr);
 			}
@@ -186,7 +189,12 @@ export const CampaignStudioPage = (props: Props) => {
 														<InputNumber addonBefore='HP' value={combHp} onChange={v => setCombHp(v ?? 1)} />
 														<Button type='primary' icon={<PlusOutlined />} onClick={async () => {
 															if (!combName.trim()) return;
-															await HubApi.addCombatant(campaign.id, { name: combName.trim(), initiative: combInit, hp_max: combHp, hp_current: combHp });
+															let encId = activeEncounterId;
+															if (!encId) {
+																const createdEnc = await HubApi.createEncounter(campaign.id, 'Active Encounter');
+																encId = createdEnc.id;
+															}
+															await HubApi.addCombatant(campaign.id, encId, { name: combName.trim(), initiative: combInit, hp_max: combHp, hp_current: combHp });
 															setCombName('');
 															loadAll();
 														}}>Add</Button>

@@ -143,16 +143,19 @@ export class HubApi {
 		apiJson<HubClock>(`/api/campaigns/${encodeURIComponent(campaignId)}/clocks/${encodeURIComponent(clockId)}`, { method: 'PUT', body: JSON.stringify({ delta }) });
 
 	static listLedger = (campaignId: string) =>
-		apiJson<HubLedgerEntry[]>(`/api/campaigns/${encodeURIComponent(campaignId)}/ledger`);
+		apiJson<HubLedgerEntry[] | { entries?: HubLedgerEntry[]; items?: HubLedgerEntry[] }>(`/api/campaigns/${encodeURIComponent(campaignId)}/ledger`);
 
 	static addLedger = (campaignId: string, payload: { item_name: string; quantity: number; coins_gp?: number; weight_coins?: number; owner_name?: string; notes?: string }) =>
 		apiJson<HubLedgerEntry>(`/api/campaigns/${encodeURIComponent(campaignId)}/ledger`, { method: 'POST', body: JSON.stringify(payload) });
 
-	static listCombatants = (campaignId: string) =>
-		apiJson<HubCombatant[]>(`/api/campaigns/${encodeURIComponent(campaignId)}/combatants`);
+	static listEncounters = (campaignId: string) =>
+		apiJson<Array<{ id: string; name: string; combatants?: HubCombatant[] }>>(`/api/campaigns/${encodeURIComponent(campaignId)}/encounters`);
 
-	static addCombatant = (campaignId: string, payload: { name: string; initiative: number; hp_max: number; hp_current: number; gm_hidden?: boolean }) =>
-		apiJson<HubCombatant>(`/api/campaigns/${encodeURIComponent(campaignId)}/combatants`, { method: 'POST', body: JSON.stringify(payload) });
+	static createEncounter = (campaignId: string, name: string) =>
+		apiJson<{ id: string; name: string }>(`/api/campaigns/${encodeURIComponent(campaignId)}/encounters`, { method: 'POST', body: JSON.stringify({ name }) });
+
+	static addCombatant = (campaignId: string, encounterId: string, payload: { name: string; initiative: number; hp_max: number; hp_current: number; gm_hidden?: boolean }) =>
+		apiJson<HubCombatant>(`/api/campaigns/${encodeURIComponent(campaignId)}/encounters/${encodeURIComponent(encounterId)}/combatants`, { method: 'POST', body: JSON.stringify(payload) });
 
 	static listLore = (campaignId: string) =>
 		apiJson<HubLore[]>(`/api/campaigns/${encodeURIComponent(campaignId)}/lore`);
