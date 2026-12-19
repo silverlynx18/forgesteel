@@ -886,6 +886,13 @@ _DIST_DIR = Path(__file__).resolve().parent.parent / "dist"
 if _DIST_DIR.exists():
     app.mount("/forgesteel", StaticFiles(directory=str(_DIST_DIR), html=True), name="forgesteel-spa")
 
+
+# Mount WP-83 Integrity Studio & WP-104 Party Roster Studio onto main :8093 server
+from integrity_studio import app as _integrity_app
+from roster_studio import app as _roster_app
+app.include_router(_integrity_app.router)
+app.include_router(_roster_app.router)
+
 if __name__ == "__main__":
     import uvicorn
     port = int(os.environ.get("PORT", 8093))
