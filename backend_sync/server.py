@@ -148,6 +148,14 @@ def serve_legacy_hub():
     ui_path = Path(__file__).resolve().parent / "hub_ui.html"
     return HTMLResponse(content=ui_path.read_text(encoding="utf-8"))
 
+
+@app.get("/manifest.webmanifest", include_in_schema=False)
+def serve_pwa_manifest():
+    mpath = Path(__file__).resolve().parent.parent / "dist" / "manifest.webmanifest"
+    if mpath.exists():
+        return JSONResponse(content=__import__("json").loads(mpath.read_text(encoding="utf-8")), media_type="application/manifest+json")
+    raise HTTPException(status_code=404, detail="Manifest not found")
+
 @app.get("/forgesteel", include_in_schema=False)
 @app.get("/forgesteel/", include_in_schema=False)
 def redirect_old_forgesteel_root():

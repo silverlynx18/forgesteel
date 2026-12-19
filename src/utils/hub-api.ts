@@ -66,6 +66,43 @@ export interface HubRoll {
 	created_at?: string;
 }
 
+
+export interface HubMemberEmail {
+	discord_id: string;
+	display_name: string;
+	role: string;
+	email: string;
+}
+
+export interface HubTargetedRecipient {
+	discord_id: string;
+	display_name: string;
+	email: string;
+	dm_sent: boolean;
+}
+
+export interface HubSchedulePoll {
+	id: string;
+	title: string;
+	status: string;
+	timezone_name: string;
+	duration_minutes: number;
+	min_players: number;
+	confirmed_slot?: string | null;
+	slots: Array<{
+		slot: string;
+		available_count?: number;
+		available_users?: string[];
+		vote_count?: number;
+		voters?: string[];
+	}>;
+	google_calendar_url?: string;
+	invite_ics_url?: string;
+	targeted_recipients?: HubTargetedRecipient[];
+	excluded_non_voters_count?: number;
+	excluded_non_members_count?: number;
+}
+
 export interface HubLore {
 	id: string;
 	title: string;
@@ -165,4 +202,37 @@ export class HubApi {
 
 	static syncObsidian = (campaignId: string) =>
 		apiJson<Record<string, unknown>>(`/api/campaigns/${encodeURIComponent(campaignId)}/lore/sync-obsidian`, { method: 'POST', body: JSON.stringify({}) });
+
+	static listPolls = (campaignId: string) =>
+		apiJson<HubSchedulePoll[]>(`/api/campaigns/${encodeURIComponent(campaignId)}/polls`);
+
+	static createPoll = (campaignId: string, payload: { title: string; slots_json: string[]; duration_minutes: number; min_players: number; timezone_name?: string; discord_channel_id?: string; notes?: string }) =>
+		apiJson<HubSchedulePoll>(`/api/campaigns/${encodeURIComponent(campaignId)}/polls`, { method: 'POST', body: JSON.stringify(payload) });
+
+	static castVote = (campaignId: string, pollId: string, slot: string) =>
+		apiJson<HubSchedulePoll>(`/api/campaigns/${encodeURIComponent(campaignId)}/polls/${encodeURIComponent(pollId)}/vote`, { method: 'POST', body: JSON.stringify({ slot }) });
+
+	static postDiscordVote = (campaignId: string, pollId: string, channelId?: string) =>
+		apiJson<Record<string, unknown>>(`/api/campaigns/${encodeURIComponent(campaignId)}/polls/${encodeURIComponent(pollId)}/post-discord-vote`, { method: 'POST', body: JSON.stringify(channelId ? { channel_id: channelId } : {}) });
+
+	static confirmPoll = (campaignId: string, pollId: string, slot: string) =>
+		apiJson<HubSchedulePoll>(`/api/campaigns/${encodeURIComponent(campaignId)}/polls/${encodeURIComponent(pollId)}/confirm`, { method: 'POST', body: JSON.stringify({ slot }) });
+
+	static getMemberEmails = (campaignId: string) =>
+		apiJson<HubMemberEmail[]>(`/api/campaigns/${encodeURIComponent(campaignId)}/member-emails`);
+
+	static setMemberEmail = (campaignId: string, discordId: string, email: string) =>
+		apiJson<HubMemberEmail>(`/api/campaigns/${encodeURIComponent(campaignId)}/members/${encodeURIComponent(discordId)}/calendar-email`, { method: 'PUT', body: JSON.stringify({ email }) });
+
+	static uploadSheet = async (systemId: string, file: File): Promise<Record<string, unknown>> => {
+		const form = new FormData();
+		form.append('file', file);
+		const res = await fetch(`/api/systems/${encodeURIComponent(systemId)}/upload-sheet`, {
+			method: 'POST',
+			credentials: 'same-origin',
+			body: form
+		});
+		if (!res.ok) throw new Error(`Upload failed (${res.status})`);
+		return res.json();
+	};
 }

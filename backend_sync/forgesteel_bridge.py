@@ -229,7 +229,7 @@ def get_forge_hero(character_id: str, db: Session = Depends(get_db)):
 def save_forge_hero(character_id: str, hero: Dict[str, Any], db: Session = Depends(get_db)):
     """Upsert full native Forge Steel Hero JSON directly in SQLite."""
     char = db.query(CampaignCharacter).filter(
-        CampaignCharacter.id == character_id, CampaignCharacter.is_deleted == False
+        CampaignCharacter.id == character_id
     ).first()
     if not char:
         camp_id = _resolve_campaign_id(db, hero.get("folder"))
@@ -248,6 +248,11 @@ def save_forge_hero(character_id: str, hero: Dict[str, Any], db: Session = Depen
         db.commit()
         db.refresh(char)
         return {"status": "created", "character_id": char.id, "name": char.name}
+
+    was_deleted = bool(char.is_deleted)
+    if was_deleted:
+        char.is_deleted = False
+        char.campaign_id = _resolve_campaign_id(db, hero.get("folder"))
 
     # Update name if provided
     new_name = hero.get("name")
@@ -272,7 +277,7 @@ def save_forge_hero(character_id: str, hero: Dict[str, Any], db: Session = Depen
     char.updated_at = utcnow()
     db.commit()
     db.refresh(char)
-    return {"status": "saved", "character_id": char.id, "name": char.name}
+    return {"status": "created" if was_deleted else "saved", "character_id": char.id, "name": char.name}
 
 
 @router.get("/heroes")

@@ -1,7 +1,7 @@
 import { ArrowLeftOutlined, CalendarOutlined, CloudSyncOutlined, PlusOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { Button, Card, Col, Input, InputNumber, Progress, Row, Space, Spin, Switch, Tabs, Tag, Typography, message } from 'antd';
 import { getSystemDef } from '../../../models/hub-systems.ts';
-import { HubApi, HubCampaign, HubCharacter, HubClock, HubCombatant, HubLedgerEntry, HubLore, HubRoll } from '../../../utils/hub-api.ts';
+import { HubApi, HubCampaign, HubCharacter, HubClock, HubCombatant, HubLedgerEntry, HubLore, HubMemberEmail, HubRoll, HubSchedulePoll } from '../../../utils/hub-api.ts';
 import { AppFooter } from '../../panels/app-footer/app-footer.tsx';
 import { AppHeader } from '../../panels/app-header/app-header.tsx';
 import { ErrorBoundary } from '../../controls/error-boundary/error-boundary.tsx';
@@ -29,6 +29,12 @@ export const CampaignStudioPage = (props: Props) => {
 	const [ activeEncounterId, setActiveEncounterId ] = useState<string>('');
 	const [ combatants, setCombatants ] = useState<HubCombatant[]>([]);
 	const [ lore, setLore ] = useState<HubLore[]>([]);
+	const [ polls, setPolls ] = useState<HubSchedulePoll[]>([]);
+	const [ memberEmails, setMemberEmails ] = useState<HubMemberEmail[]>([]);
+	const [ pollTitle, setPollTitle ] = useState('Next Session');
+	const [ pollSlotsText, setPollSlotsText ] = useState('2026-12-21T19:00, 2026-12-22T19:00, 2026-12-23T19:00');
+	const [ pollChannelId, setPollChannelId ] = useState('');
+	const [ lastConfirmed, setLastConfirmed ] = useState<HubSchedulePoll | null>(null);
 
 	// Form inputs
 	const [ rollExpr, setRollExpr ] = useState('');
@@ -48,14 +54,16 @@ export const CampaignStudioPage = (props: Props) => {
 		if (!campaignId) return;
 		setLoading(true);
 		try {
-			const [ c, ch, rl, cl, lg, cb, lr ] = await Promise.all([
+			const [ c, ch, rl, cl, lg, cb, lr, pl, me ] = await Promise.all([
 				HubApi.getCampaign(campaignId),
 				HubApi.listCharacters(campaignId).catch(() => []),
 				HubApi.listRolls(campaignId).catch(() => []),
 				HubApi.listClocks(campaignId).catch(() => []),
 				HubApi.listLedger(campaignId).catch(() => []),
 				HubApi.listEncounters(campaignId).catch(() => []),
-				HubApi.listLore(campaignId).catch(() => [])
+				HubApi.listLore(campaignId).catch(() => []),
+				HubApi.listPolls(campaignId).catch(() => []),
+				HubApi.getMemberEmails(campaignId).catch(() => [])
 			]);
 			setCampaign(c);
 			setChars(Array.isArray(ch) ? ch : []);
@@ -66,6 +74,8 @@ export const CampaignStudioPage = (props: Props) => {
 			setActiveEncounterId(encList[0]?.id || '');
 			setCombatants(encList[0]?.combatants || []);
 			setLore(Array.isArray(lr) ? lr : []);
+			setPolls(Array.isArray(pl) ? pl : []);
+			setMemberEmails(Array.isArray(me) ? me : []);
 			if (!rollExpr) {
 				setRollExpr(getSystemDef(c.system_id).defaultRollExpr);
 			}
@@ -287,6 +297,120 @@ export const CampaignStudioPage = (props: Props) => {
 													{lore.map(entry => (
 														<Card key={entry.id} size='small' title={entry.title} extra={entry.gm_only ? <Tag color='purple'>GM Only</Tag> : <Tag>Shared</Tag>}>
 															<Typography.Paragraph style={{ marginBottom: 0 }}>{entry.content}</Typography.Paragraph>
+														</Card>
+													))}
+												</Space>
+											)
+										},
+										{
+											key: 'schedule',
+											label: `Schedule & Calendar (${polls.length})`,
+											children: (
+												<Space direction='vertical' style={{ width: '100%' }} size={14}>
+													<Card size='small' title='Campaign Member Google Calendar Emails (Targeted Invites Only)'>
+														<Space direction='vertical' style={{ width: '100%' }} size={8}>
+															{memberEmails.map((m, idx) => (
+																<Space key={m.discord_id} wrap>
+																	<Tag color={m.role === 'gm' ? 'gold' : 'blue'}>{m.display_name} ({m.role})</Tag>
+																	<Input
+																		size='small'
+																		style={{ width: 260 }}
+																		placeholder='player@gmail.com'
+																		value={m.email}
+																		onChange={e => {
+																			const val = e.target.value;
+																			setMemberEmails(prev => prev.map((x, i) => i === idx ? { ...x, email: val } : x));
+																		}}
+																	/>
+																	<Button size='small' onClick={async () => {
+																		await HubApi.setMemberEmail(campaign.id, m.discord_id, m.email);
+																		message.success(`Saved calendar email for ${m.display_name}`);
+																	}}>Save</Button>
+																</Space>
+															))}
+														</Space>
+													</Card>
+
+													<Card size='small' title='Create Session Scheduling Poll'>
+														<Space wrap>
+															<Input placeholder='Session title' value={pollTitle} onChange={e => setPollTitle(e.target.value)} style={{ width: 200 }} />
+															<Input placeholder='ISO slots (comma-separated)' value={pollSlotsText} onChange={e => setPollSlotsText(e.target.value)} style={{ width: 340 }} />
+															<Input placeholder='Discord Channel ID (optional)' value={pollChannelId} onChange={e => setPollChannelId(e.target.value)} style={{ width: 200 }} />
+															<Button type='primary' icon={<PlusOutlined />} onClick={async () => {
+																const slots = pollSlotsText.split(',').map(s => s.trim()).filter(Boolean);
+																if (!pollTitle.trim() || slots.length === 0) return;
+																await HubApi.createPoll(campaign.id, {
+																	title: pollTitle.trim(),
+																	slots_json: slots,
+																	duration_minutes: 180,
+																	min_players: 3,
+																	discord_channel_id: pollChannelId.trim() || undefined
+																});
+																message.success('Scheduling poll created.');
+																loadAll();
+															}}>Create Poll</Button>
+														</Space>
+													</Card>
+
+													{lastConfirmed && (
+														<Card size='small' title={`Finalized: ${lastConfirmed.title} (${lastConfirmed.confirmed_slot})`}>
+															<Space direction='vertical' size={6}>
+																<Space wrap>
+																	{lastConfirmed.google_calendar_url && (
+																		<Button type='primary' icon={<CalendarOutlined />} href={lastConfirmed.google_calendar_url} target='_blank'>
+																			Open Google Calendar Invite (Voted Members Pre-Filled)
+																		</Button>
+																	)}
+																	{lastConfirmed.invite_ics_url && (
+																		<Button href={lastConfirmed.invite_ics_url} target='_blank'>Download Targeted .ics</Button>
+																	)}
+																</Space>
+																<Typography.Text type='secondary'>
+																	Targeted recipients (voted &amp; in campaign): {(lastConfirmed.targeted_recipients || []).map(r => `${r.display_name}${r.email ? ` <${r.email}>` : ''}${r.dm_sent ? ' [DM sent]' : ''}`).join(', ') || 'None yet'} · Excluded non-voters: {lastConfirmed.excluded_non_voters_count ?? 0}
+																</Typography.Text>
+															</Space>
+														</Card>
+													)}
+
+													{polls.map(poll => (
+														<Card
+															key={poll.id}
+															size='small'
+															title={poll.title}
+															extra={
+																<Space>
+																	<Tag color={poll.status === 'confirmed' ? 'green' : 'blue'}>{poll.status}</Tag>
+																	<Button size='small' onClick={async () => {
+																		try {
+																			await HubApi.postDiscordVote(campaign.id, poll.id, pollChannelId.trim() || undefined);
+																			message.success('Posted scheduling poll to Discord!');
+																		} catch (err) {
+																			message.warning(`Discord post: ${String(err)}`);
+																		}
+																	}}>Post Discord Poll</Button>
+																</Space>
+															}
+														>
+															<Space direction='vertical' style={{ width: '100%' }} size={8}>
+																{(poll.slots || []).map(s => (
+																	<Space key={s.slot} wrap style={{ justifyContent: 'space-between', width: '100%' }}>
+																		<Space>
+																			<Typography.Text code>{s.slot}</Typography.Text>
+																			<Tag color='cyan'>Votes: {s.vote_count ?? 0}</Tag>
+																			<Tag>Avail: {s.available_count ?? 0}</Tag>
+																		</Space>
+																		<Space>
+																			<Button size='small' onClick={async () => { await HubApi.castVote(campaign.id, poll.id, s.slot); loadAll(); }}>Vote</Button>
+																			<Button size='small' type='primary' onClick={async () => {
+																				const res = await HubApi.confirmPoll(campaign.id, poll.id, s.slot);
+																				setLastConfirmed(res);
+																				message.success('Slot finalized — calendar invites scoped to voted campaign members only.');
+																				loadAll();
+																			}}>Finalize &amp; Invite Voters</Button>
+																		</Space>
+																	</Space>
+																))}
+															</Space>
 														</Card>
 													))}
 												</Space>

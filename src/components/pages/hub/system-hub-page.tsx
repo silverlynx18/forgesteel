@@ -1,4 +1,4 @@
-import { BookOutlined, CompassOutlined, PlusOutlined, SearchOutlined, TeamOutlined } from '@ant-design/icons';
+import { BookOutlined, CompassOutlined, PlusOutlined, SearchOutlined, TeamOutlined, UploadOutlined } from '@ant-design/icons';
 import { Badge, Button, Card, Empty, Flex, Input, Modal, Segmented, Space, Spin, Tag, Typography, message } from 'antd';
 import { HUB_SYSTEMS, SystemId, buildDefaultUniversalSheet, getSystemDef } from '../../../models/hub-systems.ts';
 import { CompendiumEntry, HubApi, HubCampaign, HubCharacter } from '../../../utils/hub-api.ts';
@@ -7,7 +7,7 @@ import { AppHeader } from '../../panels/app-header/app-header.tsx';
 import { ErrorBoundary } from '../../controls/error-boundary/error-boundary.tsx';
 import { HeaderText } from '../../controls/header-text/header-text.tsx';
 import { Hero } from '../../../models/hero.ts';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import './system-hub-page.scss';
@@ -39,6 +39,7 @@ export const SystemHubPage = (props: Props) => {
 	const [ newCampModal, setNewCampModal ] = useState(false);
 	const [ newCampName, setNewCampName ] = useState('');
 	const [ newCampDesc, setNewCampDesc ] = useState('');
+	const fileInputRef = useRef<HTMLInputElement | null>(null);
 
 	const sysDef = useMemo(() => getSystemDef(activeSystem), [ activeSystem ]);
 
@@ -198,6 +199,25 @@ export const SystemHubPage = (props: Props) => {
 										New {sysDef.shortName} Character
 									</Button>
 								)}
+								<input
+									ref={fileInputRef}
+									type='file'
+									accept='.ds-hero,.json,.pdf,.xml'
+									style={{ display: 'none' }}
+									onChange={async e => {
+										const f = e.target.files?.[0];
+										if (!f) return;
+										try {
+											await HubApi.uploadSheet(activeSystem, f);
+											message.success(`Imported ${f.name} into ${sysDef.name}`);
+											refreshSystemData(activeSystem);
+										} catch (err) {
+											message.error(`Upload failed: ${String(err)}`);
+										}
+										e.target.value = '';
+									}}
+								/>
+								<Button icon={<UploadOutlined />} onClick={() => fileInputRef.current?.click()}>Upload Sheet</Button>
 								<Button icon={<PlusOutlined />} onClick={() => setNewCampModal(true)}>New Campaign</Button>
 							</Space>
 						</div>

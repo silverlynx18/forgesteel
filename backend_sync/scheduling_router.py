@@ -63,16 +63,101 @@ def _parse_slot_dt(slot: str) -> Optional[datetime]:
     return None
 
 
-def _google_calendar_add_url(title: str, slot: str, duration_minutes: int, details: str = "") -> str:
+def _google_calendar_add_url(
+    title: str,
+    slot: str,
+    duration_minutes: int,
+    details: str = "",
+    attendee_emails: Optional[List[str]] = None,
+) -> str:
     dt = _parse_slot_dt(slot)
     if not dt:
         return "https://calendar.google.com/calendar/r/eventedit"
     end_dt = dt + timedelta(minutes=duration_minutes)
     dates = f"{dt.strftime('%Y%m%dT%H%M%S')}/{end_dt.strftime('%Y%m%dT%H%M%S')}"
-    return (
+    url = (
         "https://calendar.google.com/calendar/render?action=TEMPLATE"
         f"&text={quote(title)}&dates={dates}&details={quote(details)}"
     )
+    for em in (attendee_emails or []):
+        em_clean = (em or "").strip()
+        if em_clean and "@" in em_clean:
+            url += f"&add={quote(em_clean)}"
+    return url
+
+
+def _member_display_names(db: Session, discord_ids: List[str]) -> Dict[str, str]:
+    if not discord_ids:
+        return {}
+    users = db.query(HubUser).filter(HubUser.discord_id.in_(discord_ids)).all()
+    return {u.discord_id: u.display_name for u in users}
+
+
+def _resolve_targeted_invitees(db: Session, camp: Campaign, poll: SchedulePoll, winning_slot: str) -> Dict[str, Any]:
+    """Return ONLY campaign members who voted (or marked available) for the finalized slot."""
+    members = db.query(CampaignMember).filter(CampaignMember.campaign_id == camp.id).all()
+    member_map = {m.discord_id: m for m in members}
+    name_map = _member_display_names(db, list(member_map.keys()))
+    member_emails: Dict[str, str] = dict((camp.state_json or {}).get("member_emails") or {})
+
+    slot_votes = (
+        db.query(ScheduleVote)
+        .filter(ScheduleVote.poll_id == poll.id, ScheduleVote.slot == winning_slot)
+        .all()
+    )
+    voted_ids = {v.discord_id for v in slot_votes}
+    vote_names = {v.discord_id: v.display_name for v in slot_votes if v.display_name}
+
+    if not voted_ids:
+        avails = db.query(ScheduleAvailability).filter(ScheduleAvailability.poll_id == poll.id).all()
+        for a in avails:
+            if winning_slot in (a.available_slots_json or []):
+                voted_ids.add(a.discord_id)
+                if a.display_name:
+                    vote_names[a.discord_id] = a.display_name
+
+    # Strict intersection: MUST be BOTH in the campaign AND voted/available for the finalized slot
+    eligible_ids = [did for did in voted_ids if did in member_map]
+    recipients = []
+    for did in sorted(eligible_ids):
+        recipients.append({
+            "discord_id": did,
+            "display_name": name_map.get(did) or vote_names.get(did) or did,
+            "email": member_emails.get(did, ""),
+            "dm_sent": False,
+        })
+    return {
+        "recipients": recipients,
+        "excluded_non_members": sorted(did for did in voted_ids if did not in member_map),
+        "excluded_non_voters": sorted(did for did in member_map if did not in voted_ids),
+    }
+
+
+async def _send_discord_dm(bot_token: str, discord_user_id: str, content: str) -> bool:
+    """Send a targeted Discord DM to a single numeric Discord user ID."""
+    if not bot_token or not discord_user_id or not str(discord_user_id).isdigit():
+        return False
+    headers = {"Authorization": f"Bot {bot_token}", "Content-Type": "application/json"}
+    try:
+        async with httpx.AsyncClient(timeout=6.0) as client:
+            ch_res = await client.post(
+                "https://discord.com/api/v10/users/@me/channels",
+                headers=headers,
+                json={"recipient_id": str(discord_user_id)},
+            )
+            if ch_res.status_code not in (200, 201):
+                return False
+            ch_id = ch_res.json().get("id")
+            if not ch_id:
+                return False
+            msg_res = await client.post(
+                f"https://discord.com/api/v10/channels/{ch_id}/messages",
+                headers=headers,
+                json={"content": content},
+            )
+            return msg_res.status_code in (200, 201)
+    except Exception:
+        return False
 
 
 def _parse_ics_busy_ranges(ics_text: str) -> List[tuple[datetime, datetime]]:
@@ -169,7 +254,14 @@ def _ensure_system_pool_campaign(db: Session, system_id: str, creator_id: Option
     camp = db.query(Campaign).filter(Campaign.invite_code == invite, Campaign.is_deleted == False).first()
     if camp:
         return camp
-    # Reuse any existing campaign for this system if one exists? No, keep a dedicated pool or attach cleanly.
+    # Also match any active system pool campaign (even if its invite_code differs)
+    active_sys = db.query(Campaign).filter(Campaign.system_id == system_id, Campaign.is_deleted == False).all()
+    for c in active_sys:
+        if (c.state_json or {}).get("is_system_pool") or "Unfiltered Character Pool" in (c.name or ""):
+            return c
+    # Avoid UNIQUE invite_code collision with soft-deleted legacy pool rows
+    if db.query(Campaign).filter(Campaign.invite_code == invite).first():
+        invite = f"{invite[:10]}-{new_id('')[:4].upper()}"
     camp = Campaign(
         id=new_id("camp-"),
         name=f"{system_id.replace('-', ' ').title()} — Unfiltered Character Pool (West Marches)",
@@ -286,7 +378,14 @@ async def upload_character_sheet_file(
                 p = parse_draw_steel_hero(parsed_raw)
                 char_name = p.get("name") or char_name
                 summary.update(p.get("summary") or {})
-            sheet["raw_json"] = parsed_raw
+                if any(k in parsed_raw for k in ("settingIDs", "ancestry", "class", "state")):
+                    sheet = dict(parsed_raw)
+                    sheet["_imported_file_path"] = dest_path
+                    sheet["_original_filename"] = fname
+                else:
+                    sheet["raw_json"] = parsed_raw
+            else:
+                sheet["raw_json"] = parsed_raw
         except Exception:
             pass
     elif low.endswith(".xml"):
@@ -613,20 +712,129 @@ async def confirm_poll_slot(
     flag_modified(camp, "state_json")
     db.commit()
 
-    gcal_url = _google_calendar_add_url(f"{camp.name}: {poll.title}", payload.slot, poll.duration_minutes, poll.notes)
-    if camp.discord_webhook_url:
-        try:
-            async with httpx.AsyncClient(timeout=6.0) as client:
-                await client.post(
-                    camp.discord_webhook_url,
-                    json={"content": f"✅ **{camp.name} — Session Confirmed!**\n🕒 `{payload.slot}` ({poll.timezone_name})\n📆 [Add to Google Calendar]({gcal_url})"},
-                )
-        except Exception:
-            pass
+    targeting = _resolve_targeted_invitees(db, camp, poll, payload.slot)
+    recipients = targeting["recipients"]
+    attendee_emails = [r["email"] for r in recipients if r.get("email")]
+    gcal_url = _google_calendar_add_url(
+        f"{camp.name}: {poll.title}",
+        payload.slot,
+        poll.duration_minutes,
+        poll.notes,
+        attendee_emails=attendee_emails,
+    )
+
+    # Targeted Discord DMs ONLY to campaign members who voted for the finalized slot
+    bot_token = os.getenv("DISCORD_BOT_TOKEN", "").strip()
+    if bot_token and recipients:
+        dm_text = (
+            f"✅ **{camp.name} — Session Finalized!**\n"
+            f"🕒 `{payload.slot}` ({poll.timezone_name}, {poll.duration_minutes} min)\n"
+            f"📆 [Add to your Google Calendar]({gcal_url})"
+        )
+        for rec in recipients:
+            rec["dm_sent"] = await _send_discord_dm(bot_token, rec["discord_id"], dm_text)
+
+    st = dict(camp.state_json or {})
+    confirmed_invites = dict(st.get("confirmed_invites") or {})
+    confirmed_invites[poll.id] = {
+        "slot": payload.slot,
+        "recipients": recipients,
+        "google_calendar_url": gcal_url,
+    }
+    st["confirmed_invites"] = confirmed_invites
+    camp.state_json = st
+    flag_modified(camp, "state_json")
+    db.commit()
 
     out = _compute_poll_heatmap(db, poll)
     out["google_calendar_url"] = gcal_url
+    out["targeted_recipients"] = recipients
+    out["excluded_non_voters_count"] = len(targeting["excluded_non_voters"])
+    out["excluded_non_members_count"] = len(targeting["excluded_non_members"])
+    out["invite_ics_url"] = f"/api/campaigns/{campaign_id}/polls/{poll.id}/invite.ics"
     return out
+
+
+@scheduling_router.get("/api/campaigns/{campaign_id}/member-emails", tags=["Scheduling"])
+def get_member_calendar_emails(campaign_id: str, db: Session = Depends(get_db)):
+    camp = _camp_or_404(db, campaign_id)
+    members = db.query(CampaignMember).filter(CampaignMember.campaign_id == campaign_id).all()
+    name_map = _member_display_names(db, [m.discord_id for m in members])
+    emails = dict((camp.state_json or {}).get("member_emails") or {})
+    return [
+        {
+            "discord_id": m.discord_id,
+            "display_name": name_map.get(m.discord_id, m.discord_id),
+            "role": m.role,
+            "email": emails.get(m.discord_id, ""),
+        }
+        for m in members
+    ]
+
+
+@scheduling_router.put("/api/campaigns/{campaign_id}/members/{discord_id}/calendar-email", tags=["Scheduling"])
+def set_member_calendar_email(
+    campaign_id: str,
+    discord_id: str,
+    payload: Dict[str, Any],
+    db: Session = Depends(get_db),
+):
+    camp = _camp_or_404(db, campaign_id)
+    member = (
+        db.query(CampaignMember)
+        .filter(CampaignMember.campaign_id == campaign_id, CampaignMember.discord_id == discord_id)
+        .first()
+    )
+    if not member:
+        raise HTTPException(status_code=404, detail="Campaign member not found.")
+    email = str(payload.get("email") or "").strip()
+    st = dict(camp.state_json or {})
+    emails = dict(st.get("member_emails") or {})
+    emails[discord_id] = email
+    st["member_emails"] = emails
+    camp.state_json = st
+    flag_modified(camp, "state_json")
+    db.commit()
+    name_map = _member_display_names(db, [discord_id])
+    return {"discord_id": discord_id, "display_name": name_map.get(discord_id, discord_id), "email": email}
+
+
+@scheduling_router.get("/api/campaigns/{campaign_id}/polls/{poll_id}/invite.ics", tags=["Scheduling"])
+def targeted_poll_invite_ics(campaign_id: str, poll_id: str, db: Session = Depends(get_db)):
+    """Download a targeted RFC 5545 .ics invite with ATTENDEE lines ONLY for voted campaign members."""
+    camp = _camp_or_404(db, campaign_id)
+    poll = db.query(SchedulePoll).filter(SchedulePoll.id == poll_id, SchedulePoll.campaign_id == campaign_id).first()
+    if not poll or not poll.confirmed_slot:
+        raise HTTPException(status_code=404, detail="Confirmed poll not found.")
+    dt = _parse_slot_dt(poll.confirmed_slot)
+    if not dt:
+        raise HTTPException(status_code=400, detail="Invalid confirmed slot timestamp.")
+    end_dt = dt + timedelta(minutes=poll.duration_minutes)
+    now_stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    targeting = _resolve_targeted_invitees(db, camp, poll, poll.confirmed_slot)
+
+    lines = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//ForgeSteel Multi-System TTRPG Hub//EN",
+        "METHOD:REQUEST",
+        "BEGIN:VEVENT",
+        f"UID:{poll.id}@forgesteel.local",
+        f"DTSTAMP:{now_stamp}",
+        f"DTSTART:{dt.strftime('%Y%m%dT%H%M%S')}",
+        f"DTEND:{end_dt.strftime('%Y%m%dT%H%M%S')}",
+        f"SUMMARY:{camp.name}: {poll.title}",
+        f"DESCRIPTION:{(poll.notes or 'Confirmed TTRPG session').replace(chr(10), ' ')}",
+    ]
+    for rec in targeting["recipients"]:
+        if rec.get("email"):
+            lines.append(f"ATTENDEE;CN={rec['display_name']};RSVP=TRUE:mailto:{rec['email']}")
+    lines.extend(["END:VEVENT", "END:VCALENDAR"])
+    return Response(
+        content="\r\n".join(lines) + "\r\n",
+        media_type="text/calendar",
+        headers={"Content-Disposition": f'attachment; filename="{poll.id}-invite.ics"'},
+    )
 
 
 @scheduling_router.get("/api/campaigns/{campaign_id}/calendar.ics", tags=["Scheduling"])
