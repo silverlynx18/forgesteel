@@ -1435,6 +1435,8 @@ function switchLobbyTab(tab, btn) {
 }
 
 async function loadCharacterPool() {
+  const grid = document.getElementById('characterPoolGrid');
+  if (!grid) return;
   const q = (document.getElementById('poolSearchInput') && document.getElementById('poolSearchInput').value.trim()) || '';
   const params = new URLSearchParams();
   if (typeof activeSystemFilter !== 'undefined' && activeSystemFilter) params.set('system_id', activeSystemFilter);
