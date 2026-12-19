@@ -1,5 +1,5 @@
 import { ArrowLeftOutlined, CalendarOutlined, CloudSyncOutlined, PlusOutlined, ThunderboltOutlined } from '@ant-design/icons';
-import { Button, Card, Col, Input, InputNumber, Progress, Row, Space, Spin, Switch, Tabs, Tag, Typography, message } from 'antd';
+import { Alert, Button, Card, Col, Input, InputNumber, Progress, Row, Space, Spin, Switch, Tabs, Tag, Typography, message } from 'antd';
 import { getSystemDef } from '../../../models/hub-systems.ts';
 import { HubApi, HubCampaign, HubCharacter, HubClock, HubCombatant, HubLedgerEntry, HubLore, HubMemberEmail, HubRoll, HubSchedulePoll } from '../../../utils/hub-api.ts';
 import { AppFooter } from '../../panels/app-footer/app-footer.tsx';
@@ -21,6 +21,9 @@ export const CampaignStudioPage = (props: Props) => {
 	const { campaignId } = useParams<{ campaignId: string }>();
 	const navigate = useNavigate();
 	const [ loading, setLoading ] = useState(true);
+	const [ activeTab, setActiveTab ] = useState('roster');
+	const [ errorBanner, setErrorBanner ] = useState('');
+	const [ statusNotice, setStatusNotice ] = useState('');
 	const [ campaign, setCampaign ] = useState<HubCampaign | null>(null);
 	const [ chars, setChars ] = useState<HubCharacter[]>([]);
 	const [ rolls, setRolls ] = useState<HubRoll[]>([]);
@@ -50,10 +53,27 @@ export const CampaignStudioPage = (props: Props) => {
 	const [ loreBody, setLoreBody ] = useState('');
 	const [ loreGmOnly, setLoreGmOnly ] = useState(false);
 
-	const loadAll = async () => {
-		if (!campaignId) return;
-		setLoading(true);
+	const runAction = async (fn: () => Promise<void>, successMsg?: string) => {
+		setErrorBanner('');
+		setStatusNotice('');
 		try {
+			await fn();
+			if (successMsg) {
+				setStatusNotice(successMsg);
+				message.success(successMsg);
+			}
+		} catch (e) {
+			const msg = String(e);
+			setErrorBanner(msg);
+			message.error(msg);
+		}
+	};
+
+	const loadAll = async (silent = false) => {
+		if (!campaignId) return;
+		if (!silent) setLoading(true);
+		try {
+			await HubApi.ensureLanSession();
 			const [ c, ch, rl, cl, lg, cb, lr, pl, me ] = await Promise.all([
 				HubApi.getCampaign(campaignId),
 				HubApi.listCharacters(campaignId).catch(() => []),
@@ -79,6 +99,8 @@ export const CampaignStudioPage = (props: Props) => {
 			if (!rollExpr) {
 				setRollExpr(getSystemDef(c.system_id).defaultRollExpr);
 			}
+		} catch (e) {
+			setErrorBanner(`Failed to load campaign: ${String(e)}`);
 		} finally {
 			setLoading(false);
 		}
@@ -87,6 +109,7 @@ export const CampaignStudioPage = (props: Props) => {
 	useEffect(() => { loadAll(); }, [ campaignId ]);
 
 	const sysDef = getSystemDef(campaign?.system_id || 'draw-steel');
+	const destinyPool = (campaign?.state_json?.destiny_pool as { light?: number; dark?: number } | undefined) || { light: 2, dark: 1 };
 
 	return (
 		<ErrorBoundary>
@@ -100,18 +123,19 @@ export const CampaignStudioPage = (props: Props) => {
 					)}
 					<Button
 						icon={<CloudSyncOutlined />}
-						onClick={async () => {
+						onClick={() => runAction(async () => {
 							if (!campaignId) return;
 							await HubApi.syncObsidian(campaignId);
-							message.success('Synced campaign lore to Obsidian.');
-						}}
+						}, 'Synced campaign lore to Obsidian.')}
 					>
 						Sync Obsidian
 					</Button>
 				</AppHeader>
 				<div className='system-hub-content'>
 					<div className='system-hub-inner'>
-						{loading ? <Spin /> : !campaign ? <Typography.Text>Campaign not found.</Typography.Text> : (
+						{errorBanner && <Alert type='error' showIcon closable message={errorBanner} onClose={() => setErrorBanner('')} />}
+						{statusNotice && <Alert type='success' showIcon closable message={statusNotice} onClose={() => setStatusNotice('')} />}
+						{(loading && !campaign) ? <Spin /> : !campaign ? <Typography.Text>Campaign not found.</Typography.Text> : (
 							<>
 								<div className='system-banner' style={{ borderLeft: `4px solid ${sysDef.color}` }}>
 									<div>
@@ -125,6 +149,8 @@ export const CampaignStudioPage = (props: Props) => {
 								</div>
 
 								<Tabs
+									activeKey={activeTab}
+									onChange={setActiveTab}
 									items={[
 										{
 											key: 'roster',
@@ -158,29 +184,34 @@ export const CampaignStudioPage = (props: Props) => {
 														<Button
 															type='primary'
 															icon={<ThunderboltOutlined />}
-															onClick={async () => {
-																await HubApi.submitRoll(campaign.id, { expression: rollExpr, gm_secret: gmSecret });
-																loadAll();
-															}}
+															onClick={() => runAction(async () => {
+																await HubApi.submitRoll(campaign.id, { label: sysDef.diceLabel, expression: rollExpr || sysDef.defaultRollExpr, gm_only: gmSecret });
+																await loadAll(true);
+															})}
 														>
 															Roll {sysDef.diceLabel}
 														</Button>
 														{campaign.system_id === 'sw-ffg' && (
 															<>
-																<Button onClick={async () => { await HubApi.flipDestiny(campaign.id, 'light'); message.info('Flipped Light Side Destiny'); }}>Flip Light</Button>
-																<Button onClick={async () => { await HubApi.flipDestiny(campaign.id, 'dark'); message.info('Flipped Dark Side Destiny'); }}>Flip Dark</Button>
+																<Tag color='gold'>Light: {destinyPool.light ?? 2}</Tag>
+																<Tag color='volcano'>Dark: {destinyPool.dark ?? 1}</Tag>
+																<Button onClick={() => runAction(async () => { await HubApi.flipDestiny(campaign.id, 'light_to_dark'); await loadAll(true); }, 'Flipped Light → Dark Destiny')}>Use Light</Button>
+																<Button onClick={() => runAction(async () => { await HubApi.flipDestiny(campaign.id, 'dark_to_light'); await loadAll(true); }, 'Flipped Dark → Light Destiny')}>Use Dark</Button>
 															</>
 														)}
 														{campaign.system_id === 'shadowdark' && (
-															<Button onClick={async () => { const t = await HubApi.updateTorch(campaign.id, 'light'); message.info(`Torch lit: ${JSON.stringify(t)}`); }}>Light 1h Torch</Button>
+															<>
+																<Button onClick={() => runAction(async () => { await HubApi.updateTorch(campaign.id, 'light'); await loadAll(true); }, '1-hour Torch lit!')}>Light 1h Torch</Button>
+																<Button onClick={() => runAction(async () => { await HubApi.updateTorch(campaign.id, 'extinguish'); await loadAll(true); }, 'Torch extinguished.')}>Extinguish</Button>
+															</>
 														)}
 													</Space>
 													{rolls.slice(0, 15).map(r => (
 														<Card key={r.id} size='small'>
 															<Space wrap>
-																<Typography.Text strong>{r.roller_name || 'Table'}</Typography.Text>
+																<Typography.Text strong>{r.username || r.label || 'Table'}</Typography.Text>
 																<Tag>{r.expression}</Tag>
-																{r.gm_secret && <Tag color='purple'>GM Secret</Tag>}
+																{r.gm_only && <Tag color='purple'>GM Secret</Tag>}
 																<Typography.Text code>{JSON.stringify(r.result_json)}</Typography.Text>
 															</Space>
 														</Card>
@@ -197,7 +228,7 @@ export const CampaignStudioPage = (props: Props) => {
 														<Input placeholder='Combatant name' value={combName} onChange={e => setCombName(e.target.value)} style={{ width: 200 }} />
 														<InputNumber addonBefore='Init' value={combInit} onChange={v => setCombInit(v ?? 0)} />
 														<InputNumber addonBefore='HP' value={combHp} onChange={v => setCombHp(v ?? 1)} />
-														<Button type='primary' icon={<PlusOutlined />} onClick={async () => {
+														<Button type='primary' icon={<PlusOutlined />} onClick={() => runAction(async () => {
 															if (!combName.trim()) return;
 															let encId = activeEncounterId;
 															if (!encId) {
@@ -206,8 +237,8 @@ export const CampaignStudioPage = (props: Props) => {
 															}
 															await HubApi.addCombatant(campaign.id, encId, { name: combName.trim(), initiative: combInit, hp_max: combHp, hp_current: combHp });
 															setCombName('');
-															loadAll();
-														}}>Add</Button>
+															await loadAll(true);
+														}, 'Combatant added.')}>Add</Button>
 													</Space>
 													<Row gutter={[ 10, 10 ]}>
 														{combatants.map(cb => (
@@ -229,20 +260,26 @@ export const CampaignStudioPage = (props: Props) => {
 													<Space wrap>
 														<Input placeholder='Clock / Front name' value={clockName} onChange={e => setClockName(e.target.value)} style={{ width: 220 }} />
 														<InputNumber addonBefore='Segments' min={2} max={12} value={clockSegs} onChange={v => setClockSegs(v ?? 6)} />
-														<Button type='primary' icon={<PlusOutlined />} onClick={async () => {
+														<Button type='primary' icon={<PlusOutlined />} onClick={() => runAction(async () => {
 															if (!clockName.trim()) return;
-															await HubApi.createClock(campaign.id, { name: clockName.trim(), segments: clockSegs });
+															await HubApi.createClock(campaign.id, { title: clockName.trim(), segments_total: clockSegs });
 															setClockName('');
-															loadAll();
-														}}>Add Clock</Button>
+															await loadAll(true);
+														}, 'Clock created.')}>Add Clock</Button>
 													</Space>
 													<div className='hub-card-grid'>
 														{clocks.map(cl => (
-															<Card key={cl.id} size='small' title={cl.name} extra={<Tag>{cl.filled}/{cl.segments}</Tag>}>
-																<Progress percent={Math.round((cl.filled / Math.max(1, cl.segments)) * 100)} steps={cl.segments} />
+															<Card key={cl.id} size='small' title={cl.title} extra={<Tag>{cl.segments_filled}/{cl.segments_total}</Tag>}>
+																<Progress percent={Math.round((cl.segments_filled / Math.max(1, cl.segments_total)) * 100)} steps={cl.segments_total} />
 																<Space style={{ marginTop: 8 }}>
-																	<Button size='small' onClick={async () => { await HubApi.tickClock(campaign.id, cl.id, -1); loadAll(); }}>-1</Button>
-																	<Button size='small' type='primary' onClick={async () => { await HubApi.tickClock(campaign.id, cl.id, 1); loadAll(); }}>+1</Button>
+																	<Button size='small' onClick={() => runAction(async () => {
+																		await HubApi.updateClock(campaign.id, cl.id, { segments_filled: Math.max(0, cl.segments_filled - 1) });
+																		await loadAll(true);
+																	})}>-1</Button>
+																	<Button size='small' type='primary' onClick={() => runAction(async () => {
+																		await HubApi.updateClock(campaign.id, cl.id, { segments_filled: Math.min(cl.segments_total, cl.segments_filled + 1) });
+																		await loadAll(true);
+																	})}>+1</Button>
 																</Space>
 															</Card>
 														))}
@@ -257,20 +294,21 @@ export const CampaignStudioPage = (props: Props) => {
 												<Space direction='vertical' style={{ width: '100%' }}>
 													<Space wrap>
 														<Input placeholder='Loot / Item name' value={itemName} onChange={e => setItemName(e.target.value)} style={{ width: 220 }} />
-														<InputNumber addonBefore='Coins (gp)' value={itemCoins} onChange={v => setItemCoins(v ?? 0)} />
-														<Button type='primary' icon={<PlusOutlined />} onClick={async () => {
+														<InputNumber addonBefore='Weight / Coins' value={itemCoins} onChange={v => setItemCoins(v ?? 0)} />
+														<Button type='primary' icon={<PlusOutlined />} onClick={() => runAction(async () => {
 															if (!itemName.trim()) return;
-															await HubApi.addLedger(campaign.id, { item_name: itemName.trim(), quantity: 1, coins_gp: itemCoins });
+															await HubApi.addLedger(campaign.id, { title: itemName.trim(), quantity: 1, weight_coins: itemCoins });
 															setItemName('');
-															loadAll();
-														}}>Add Loot</Button>
+															await loadAll(true);
+														}, 'Loot added to ledger.')}>Add Loot</Button>
 													</Space>
 													{ledger.map(item => (
 														<Card key={item.id} size='small'>
 															<Space>
-																<Typography.Text strong>{item.item_name}</Typography.Text>
+																<Typography.Text strong>{item.title}</Typography.Text>
 																<Tag>x{item.quantity}</Tag>
-																{item.coins_gp ? <Tag color='gold'>{item.coins_gp} gp</Tag> : null}
+																{item.weight_coins ? <Tag color='gold'>{item.weight_coins} coins</Tag> : null}
+																{item.holder ? <Tag>{item.holder}</Tag> : null}
 															</Space>
 														</Card>
 													))}
@@ -286,17 +324,17 @@ export const CampaignStudioPage = (props: Props) => {
 													<Input.TextArea rows={3} placeholder='Notes / recap / secret GM prep...' value={loreBody} onChange={e => setLoreBody(e.target.value)} />
 													<Space>
 														<Switch checked={loreGmOnly} onChange={setLoreGmOnly} checkedChildren='GM Only' unCheckedChildren='Shared' />
-														<Button type='primary' onClick={async () => {
+														<Button type='primary' onClick={() => runAction(async () => {
 															if (!loreTitle.trim()) return;
-															await HubApi.addLore(campaign.id, { title: loreTitle.trim(), content: loreBody, gm_only: loreGmOnly });
+															await HubApi.addLore(campaign.id, { title: loreTitle.trim(), markdown_body: loreBody, gm_only: loreGmOnly });
 															setLoreTitle('');
 															setLoreBody('');
-															loadAll();
-														}}>Save Lore</Button>
+															await loadAll(true);
+														}, 'Lore entry saved.')}>Save Lore</Button>
 													</Space>
 													{lore.map(entry => (
 														<Card key={entry.id} size='small' title={entry.title} extra={entry.gm_only ? <Tag color='purple'>GM Only</Tag> : <Tag>Shared</Tag>}>
-															<Typography.Paragraph style={{ marginBottom: 0 }}>{entry.content}</Typography.Paragraph>
+															<Typography.Paragraph style={{ marginBottom: 0 }}>{entry.markdown_body}</Typography.Paragraph>
 														</Card>
 													))}
 												</Space>
@@ -322,10 +360,9 @@ export const CampaignStudioPage = (props: Props) => {
 																			setMemberEmails(prev => prev.map((x, i) => i === idx ? { ...x, email: val } : x));
 																		}}
 																	/>
-																	<Button size='small' onClick={async () => {
+																	<Button size='small' onClick={() => runAction(async () => {
 																		await HubApi.setMemberEmail(campaign.id, m.discord_id, m.email);
-																		message.success(`Saved calendar email for ${m.display_name}`);
-																	}}>Save</Button>
+																	}, `Saved calendar email for ${m.display_name}`)}>Save</Button>
 																</Space>
 															))}
 														</Space>
@@ -336,19 +373,18 @@ export const CampaignStudioPage = (props: Props) => {
 															<Input placeholder='Session title' value={pollTitle} onChange={e => setPollTitle(e.target.value)} style={{ width: 200 }} />
 															<Input placeholder='ISO slots (comma-separated)' value={pollSlotsText} onChange={e => setPollSlotsText(e.target.value)} style={{ width: 340 }} />
 															<Input placeholder='Discord Channel ID (optional)' value={pollChannelId} onChange={e => setPollChannelId(e.target.value)} style={{ width: 200 }} />
-															<Button type='primary' icon={<PlusOutlined />} onClick={async () => {
+															<Button type='primary' icon={<PlusOutlined />} onClick={() => runAction(async () => {
 																const slots = pollSlotsText.split(',').map(s => s.trim()).filter(Boolean);
 																if (!pollTitle.trim() || slots.length === 0) return;
 																await HubApi.createPoll(campaign.id, {
 																	title: pollTitle.trim(),
 																	slots_json: slots,
 																	duration_minutes: 180,
-																	min_players: 3,
+																	min_players: 1,
 																	discord_channel_id: pollChannelId.trim() || undefined
 																});
-																message.success('Scheduling poll created.');
-																loadAll();
-															}}>Create Poll</Button>
+																await loadAll(true);
+															}, 'Scheduling poll created.')}>Create Poll</Button>
 														</Space>
 													</Card>
 
@@ -380,14 +416,9 @@ export const CampaignStudioPage = (props: Props) => {
 															extra={
 																<Space>
 																	<Tag color={poll.status === 'confirmed' ? 'green' : 'blue'}>{poll.status}</Tag>
-																	<Button size='small' onClick={async () => {
-																		try {
-																			await HubApi.postDiscordVote(campaign.id, poll.id, pollChannelId.trim() || undefined);
-																			message.success('Posted scheduling poll to Discord!');
-																		} catch (err) {
-																			message.warning(`Discord post: ${String(err)}`);
-																		}
-																	}}>Post Discord Poll</Button>
+																	<Button size='small' onClick={() => runAction(async () => {
+																		await HubApi.postDiscordVote(campaign.id, poll.id, pollChannelId.trim() || undefined);
+																	}, 'Posted scheduling poll to Discord!')}>Post Discord Poll</Button>
 																</Space>
 															}
 														>
@@ -396,17 +427,19 @@ export const CampaignStudioPage = (props: Props) => {
 																	<Space key={s.slot} wrap style={{ justifyContent: 'space-between', width: '100%' }}>
 																		<Space>
 																			<Typography.Text code>{s.slot}</Typography.Text>
-																			<Tag color='cyan'>Votes: {s.vote_count ?? 0}</Tag>
-																			<Tag>Avail: {s.available_count ?? 0}</Tag>
+																			<Tag color='cyan'>Votes: {s.vote_count}</Tag>
+																			<Tag>Avail: {s.available_count}</Tag>
 																		</Space>
 																		<Space>
-																			<Button size='small' onClick={async () => { await HubApi.castVote(campaign.id, poll.id, s.slot); loadAll(); }}>Vote</Button>
-																			<Button size='small' type='primary' onClick={async () => {
+																			<Button size='small' onClick={() => runAction(async () => {
+																				await HubApi.castVote(campaign.id, poll.id, s.slot);
+																				await loadAll(true);
+																			}, `Voted for ${s.slot}`)}>Vote</Button>
+																			<Button size='small' type='primary' onClick={() => runAction(async () => {
 																				const res = await HubApi.confirmPoll(campaign.id, poll.id, s.slot);
 																				setLastConfirmed(res);
-																				message.success('Slot finalized — calendar invites scoped to voted campaign members only.');
-																				loadAll();
-																			}}>Finalize &amp; Invite Voters</Button>
+																				await loadAll(true);
+																			}, 'Slot finalized — calendar invites scoped to voted campaign members only.')}>Finalize &amp; Invite Voters</Button>
 																		</Space>
 																	</Space>
 																))}
@@ -422,7 +455,7 @@ export const CampaignStudioPage = (props: Props) => {
 						)}
 					</div>
 				</div>
-				<AppFooter page='session' highlightAbout={props.highlightAbout} showAbout={props.showAbout} showRoll={props.showRoll} showReference={props.showReference} />
+				<AppFooter page='heroes' highlightAbout={props.highlightAbout} showAbout={props.showAbout} showRoll={props.showRoll} showReference={props.showReference} />
 			</div>
 		</ErrorBoundary>
 	);

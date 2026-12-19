@@ -1,7 +1,7 @@
-import { BookOutlined, CompassOutlined, PlusOutlined, SearchOutlined, TeamOutlined, UploadOutlined } from '@ant-design/icons';
-import { Badge, Button, Card, Empty, Flex, Input, Modal, Segmented, Space, Spin, Tag, Typography, message } from 'antd';
+import { BookOutlined, CompassOutlined, LoginOutlined, PlusOutlined, SearchOutlined, TeamOutlined, UploadOutlined, UserOutlined } from '@ant-design/icons';
+import { Alert, Button, Card, Empty, Input, Modal, Segmented, Space, Spin, Tag, Typography, message } from 'antd';
 import { HUB_SYSTEMS, SystemId, buildDefaultUniversalSheet, getSystemDef } from '../../../models/hub-systems.ts';
-import { CompendiumEntry, HubApi, HubCampaign, HubCharacter } from '../../../utils/hub-api.ts';
+import { CompendiumEntry, HubApi, HubAuthMe, HubCampaign, HubCharacter } from '../../../utils/hub-api.ts';
 import { AppFooter } from '../../panels/app-footer/app-footer.tsx';
 import { AppHeader } from '../../panels/app-header/app-header.tsx';
 import { ErrorBoundary } from '../../controls/error-boundary/error-boundary.tsx';
@@ -14,79 +14,84 @@ import './system-hub-page.scss';
 
 interface Props {
 	heroes: Hero[];
-	createHero: (folder: string) => void;
 	highlightAbout: boolean;
 	showDirectory: () => void;
 	showAbout: () => void;
 	showRoll: () => void;
 	showReference: () => void;
+	createHero: (folder: string) => void;
 }
 
 export const SystemHubPage = (props: Props) => {
 	const navigate = useNavigate();
 	const [ activeSystem, setActiveSystem ] = useState<SystemId>('draw-steel');
 	const [ activeTab, setActiveTab ] = useState<'pool' | 'campaigns' | 'compendium'>('pool');
+	const [ authMe, setAuthMe ] = useState<HubAuthMe | null>(null);
+	const [ errorBanner, setErrorBanner ] = useState<string>('');
 	const [ campaigns, setCampaigns ] = useState<HubCampaign[]>([]);
 	const [ systemChars, setSystemChars ] = useState<HubCharacter[]>([]);
-	const [ loading, setLoading ] = useState(false);
-	const [ poolSearch, setPoolSearch ] = useState('');
+	const [ compendiumTotals, setCompendiumTotals ] = useState<Record<string, number>>({});
 	const [ compendiumQuery, setCompendiumQuery ] = useState('');
 	const [ compendiumResults, setCompendiumResults ] = useState<CompendiumEntry[]>([]);
-	const [ compendiumTotals, setCompendiumTotals ] = useState<Record<string, number>>({});
+	const [ poolSearch, setPoolSearch ] = useState('');
+	const [ loading, setLoading ] = useState(false);
+
+	// Modals
 	const [ newCharModal, setNewCharModal ] = useState(false);
 	const [ newCharName, setNewCharName ] = useState('');
 	const [ newCharPlayer, setNewCharPlayer ] = useState('Owen');
+	const [ creatingChar, setCreatingChar ] = useState(false);
 	const [ newCampModal, setNewCampModal ] = useState(false);
 	const [ newCampName, setNewCampName ] = useState('');
 	const [ newCampDesc, setNewCampDesc ] = useState('');
+	const [ creatingCamp, setCreatingCamp ] = useState(false);
 	const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-	const sysDef = useMemo(() => getSystemDef(activeSystem), [ activeSystem ]);
+	const sysDef = getSystemDef(activeSystem);
+
+	useEffect(() => {
+		HubApi.ensureLanSession()
+			.then(me => {
+				setAuthMe(me);
+				if (me.user?.display_name) {
+					setNewCharPlayer(me.user.display_name);
+				}
+			})
+			.catch(() => undefined);
+		HubApi.getCompendiumStats().then(s => setCompendiumTotals(s.totals || {})).catch(() => undefined);
+	}, []);
 
 	const refreshSystemData = async (sys: SystemId) => {
 		setLoading(true);
+		setErrorBanner('');
 		try {
 			const camps = await HubApi.listCampaigns(sys);
 			setCampaigns(camps);
 			if (sys !== 'draw-steel') {
-				const allChars: HubCharacter[] = [];
-				for (const c of camps) {
-					const list = await HubApi.listCharacters(c.id).catch(() => []);
-					allChars.push(...list);
-				}
-				setSystemChars(allChars);
+				const allLists = await Promise.all(camps.map(c => HubApi.listCharacters(c.id).catch(() => [])));
+				setSystemChars(allLists.flat());
+			} else {
+				setSystemChars([]);
 			}
 		} catch (e) {
-			console.warn('[system-hub] failed to load system data', e);
+			setErrorBanner(`Could not load ${getSystemDef(sys).name} data: ${String(e)}`);
 		} finally {
 			setLoading(false);
 		}
 	};
 
 	useEffect(() => {
-		refreshSystemData(activeSystem);
 		setCompendiumResults([]);
+		setCompendiumQuery('');
+		refreshSystemData(activeSystem);
 	}, [ activeSystem ]);
-
-	useEffect(() => {
-		HubApi.getCompendiumStats().then(s => setCompendiumTotals(s.totals || {})).catch(() => {});
-	}, []);
 
 	const filteredDrawSteelHeroes = useMemo(() => {
 		const q = poolSearch.trim().toLowerCase();
-		const list = props.heroes.filter(h => {
-			if (!q) return true;
-			return (
-				(h.name || '').toLowerCase().includes(q)
-				|| (h.folder || '').toLowerCase().includes(q)
-				|| (h.class?.name || '').toLowerCase().includes(q)
-				|| (h.ancestry?.name || '').toLowerCase().includes(q)
-			);
-		});
-		// Sort full native sheets (with class/ancestry) first, then alphabetical
+		const list = props.heroes.filter(h => !q || (h.name || '').toLowerCase().includes(q) || (h.folder || '').toLowerCase().includes(q));
 		return [ ...list ].sort((a, b) => {
-			const aNative = a.class ? 0 : 1;
-			const bNative = b.class ? 0 : 1;
+			const aNative = (a.ancestry || a.class) ? 0 : 1;
+			const bNative = (b.ancestry || b.class) ? 0 : 1;
 			if (aNative !== bNative) return aNative - bNative;
 			return (a.name || '').localeCompare(b.name || '');
 		});
@@ -99,10 +104,14 @@ export const SystemHubPage = (props: Props) => {
 
 	const handleCreateUniversalCharacter = async () => {
 		if (!newCharName.trim()) {
+			setErrorBanner('Enter a character name first.');
 			message.warning('Enter a character name first.');
 			return;
 		}
+		setCreatingChar(true);
+		setErrorBanner('');
 		try {
+			await HubApi.ensureLanSession();
 			let targetCamp = campaigns[0];
 			if (!targetCamp) {
 				targetCamp = await HubApi.createCampaign({
@@ -110,11 +119,12 @@ export const SystemHubPage = (props: Props) => {
 					system_id: activeSystem,
 					description: `Default ${sysDef.name} campaign & character pool`
 				});
+				setCampaigns([ targetCamp ]);
 			}
 			const sheet = buildDefaultUniversalSheet(activeSystem);
 			const created = await HubApi.createCharacter(targetCamp.id, {
 				name: newCharName.trim(),
-				player_name: newCharPlayer.trim() || 'Owen',
+				player_name: newCharPlayer.trim() || authMe?.user?.display_name || 'Owen',
 				summary_json: { system_id: activeSystem },
 				sheet_json: sheet
 			});
@@ -122,16 +132,24 @@ export const SystemHubPage = (props: Props) => {
 			setNewCharName('');
 			navigate(`/sheet/${encodeURIComponent(targetCamp.id)}/${encodeURIComponent(created.id)}`);
 		} catch (e) {
-			message.error(`Could not create character: ${String(e)}`);
+			const msg = `Could not create character: ${String(e)}`;
+			setErrorBanner(msg);
+			message.error(msg);
+		} finally {
+			setCreatingChar(false);
 		}
 	};
 
 	const handleCreateCampaign = async () => {
 		if (!newCampName.trim()) {
+			setErrorBanner('Enter a campaign name first.');
 			message.warning('Enter a campaign name first.');
 			return;
 		}
+		setCreatingCamp(true);
+		setErrorBanner('');
 		try {
+			await HubApi.ensureLanSession();
 			const created = await HubApi.createCampaign({
 				name: newCampName.trim(),
 				system_id: activeSystem,
@@ -142,18 +160,25 @@ export const SystemHubPage = (props: Props) => {
 			setNewCampDesc('');
 			navigate(`/campaign/${encodeURIComponent(created.id)}`);
 		} catch (e) {
-			message.error(`Could not create campaign: ${String(e)}`);
+			const msg = `Could not create campaign: ${String(e)}`;
+			setErrorBanner(msg);
+			message.error(msg);
+		} finally {
+			setCreatingCamp(false);
 		}
 	};
 
 	const handleCompendiumSearch = async () => {
 		if (!compendiumQuery.trim()) return;
 		setLoading(true);
+		setErrorBanner('');
 		try {
 			const res = await HubApi.searchCompendium(compendiumQuery.trim(), activeSystem, 30);
 			setCompendiumResults(res.results || res.entries || []);
 		} catch (e) {
-			message.error(`Search failed: ${String(e)}`);
+			const msg = `Search failed: ${String(e)}`;
+			setErrorBanner(msg);
+			message.error(msg);
 		} finally {
 			setLoading(false);
 		}
@@ -166,9 +191,40 @@ export const SystemHubPage = (props: Props) => {
 					<Button icon={<TeamOutlined />} onClick={() => navigate('/hero')}>Draw Steel Heroes</Button>
 					<Button icon={<BookOutlined />} onClick={() => navigate('/library/ancestry')}>Library</Button>
 					<Button icon={<CompassOutlined />} onClick={() => navigate('/session/director')}>Director Session</Button>
+					{authMe?.authenticated && authMe.user ? (
+						<Tag icon={<UserOutlined />} color='geekblue' style={{ marginInlineEnd: 0 }}>
+							{authMe.user.display_name}
+						</Tag>
+					) : authMe?.discord_oauth_configured ? (
+						<Button type='primary' icon={<LoginOutlined />} href='/api/auth/discord/login?next_url=/'>
+							Sign in with Discord
+						</Button>
+					) : null}
 				</AppHeader>
 				<div className='system-hub-content'>
 					<div className='system-hub-inner'>
+						{authMe && !authMe.authenticated && authMe.public_discord_only && (
+							<Alert
+								type='warning'
+								showIcon
+								message='Sign in with Discord to access campaigns and character sheets'
+								action={
+									<Button type='primary' size='small' icon={<LoginOutlined />} href='/api/auth/discord/login?next_url=/'>
+										Sign in with Discord
+									</Button>
+								}
+							/>
+						)}
+						{errorBanner && (
+							<Alert
+								type='error'
+								showIcon
+								closable
+								message={errorBanner}
+								onClose={() => setErrorBanner('')}
+							/>
+						)}
+
 						<div className='system-selector-bar'>
 							{HUB_SYSTEMS.map(sys => (
 								<Button
@@ -195,7 +251,7 @@ export const SystemHubPage = (props: Props) => {
 										New Draw Steel Hero
 									</Button>
 								) : (
-									<Button type='primary' icon={<PlusOutlined />} onClick={() => setNewCharModal(true)}>
+									<Button type='primary' icon={<PlusOutlined />} onClick={() => { setErrorBanner(''); setNewCharModal(true); }}>
 										New {sysDef.shortName} Character
 									</Button>
 								)}
@@ -207,42 +263,50 @@ export const SystemHubPage = (props: Props) => {
 									onChange={async e => {
 										const f = e.target.files?.[0];
 										if (!f) return;
+										setErrorBanner('');
 										try {
 											await HubApi.uploadSheet(activeSystem, f);
-											message.success(`Imported ${f.name} into ${sysDef.name}`);
+											message.success(`Uploaded ${f.name} into ${sysDef.name}.`);
 											refreshSystemData(activeSystem);
 										} catch (err) {
-											message.error(`Upload failed: ${String(err)}`);
+											const msg = `Upload failed: ${String(err)}`;
+											setErrorBanner(msg);
+											message.error(msg);
+										} finally {
+											e.target.value = '';
 										}
-										e.target.value = '';
 									}}
 								/>
-								<Button icon={<UploadOutlined />} onClick={() => fileInputRef.current?.click()}>Upload Sheet</Button>
-								<Button icon={<PlusOutlined />} onClick={() => setNewCampModal(true)}>New Campaign</Button>
+								<Button icon={<UploadOutlined />} onClick={() => fileInputRef.current?.click()}>
+									Upload Sheet
+								</Button>
+								<Button icon={<PlusOutlined />} onClick={() => { setErrorBanner(''); setNewCampModal(true); }}>
+									New Campaign
+								</Button>
 							</Space>
 						</div>
 
-						<Flex justify='space-between' align='center' wrap='wrap' gap={12}>
+						<div className='hub-toolbar'>
 							<Segmented
 								value={activeTab}
-								onChange={v => setActiveTab(v as 'pool' | 'campaigns' | 'compendium')}
+								onChange={val => setActiveTab(val as 'pool' | 'campaigns' | 'compendium')}
 								options={[
-									{ value: 'pool', label: `Character Pool (${activeSystem === 'draw-steel' ? props.heroes.length : systemChars.length})` },
-									{ value: 'campaigns', label: `Campaigns (${campaigns.length})` },
-									{ value: 'compendium', label: 'Compendium Search' }
+									{ label: `Character Pool (${activeSystem === 'draw-steel' ? props.heroes.length : systemChars.length})`, value: 'pool' },
+									{ label: `Campaigns (${campaigns.length})`, value: 'campaigns' },
+									{ label: 'Compendium Search', value: 'compendium' }
 								]}
 							/>
 							{activeTab === 'pool' && (
 								<Input
-									placeholder='Filter characters by name, class, campaign...'
+									allowClear
 									prefix={<SearchOutlined />}
+									placeholder={`Filter ${sysDef.shortName} characters...`}
 									value={poolSearch}
 									onChange={e => setPoolSearch(e.target.value)}
-									style={{ maxWidth: 320 }}
-									allowClear
+									style={{ maxWidth: 280 }}
 								/>
 							)}
-						</Flex>
+						</div>
 
 						{loading && <Spin />}
 
@@ -255,18 +319,14 @@ export const SystemHubPage = (props: Props) => {
 										hoverable
 										className='hub-char-card'
 										title={hero.name || 'Unnamed Hero'}
-										extra={hero.class ? <Badge status='success' text={`Lv ${hero.class.level}`} /> : <Tag>PDF Sheet</Tag>}
+										extra={<Tag color={hero.ancestry || hero.class ? 'blue' : 'default'}>{hero.ancestry || hero.class ? 'Native' : 'PDF/Stub'}</Tag>}
 										onClick={() => navigate(`/hero/view/${encodeURIComponent(hero.id)}`)}
 									>
-										<Space direction='vertical' size={4} style={{ width: '100%' }}>
-											<Space wrap size={4}>
-												{hero.ancestry && <Tag color='blue'>{hero.ancestry.name}</Tag>}
-												{hero.class && <Tag color='geekblue'>{hero.class.name}</Tag>}
-												{hero.career && <Tag>{hero.career.name}</Tag>}
-											</Space>
-											<Typography.Text type='secondary' style={{ fontSize: 12 }}>
-												{hero.folder || 'Draw Steel Pool'}
+										<Space direction='vertical' size={2} style={{ width: '100%' }}>
+											<Typography.Text type='secondary'>
+												{[ hero.ancestry?.name, hero.class?.name ].filter(Boolean).join(' · ') || 'Draw Steel Hero'}
 											</Typography.Text>
+											{hero.folder && <Tag>{hero.folder}</Tag>}
 										</Space>
 									</Card>
 								))}
@@ -276,7 +336,7 @@ export const SystemHubPage = (props: Props) => {
 						{activeTab === 'pool' && activeSystem !== 'draw-steel' && (
 							filteredSystemChars.length === 0 ? (
 								<Empty description={`No ${sysDef.name} characters yet — create one to open the native sheet.`}>
-									<Button type='primary' icon={<PlusOutlined />} onClick={() => setNewCharModal(true)}>
+									<Button type='primary' icon={<PlusOutlined />} onClick={() => { setErrorBanner(''); setNewCharModal(true); }}>
 										Create {sysDef.shortName} Character
 									</Button>
 								</Empty>
@@ -302,7 +362,7 @@ export const SystemHubPage = (props: Props) => {
 						{activeTab === 'campaigns' && (
 							campaigns.length === 0 ? (
 								<Empty description={`No ${sysDef.name} campaigns yet.`}>
-									<Button type='primary' icon={<PlusOutlined />} onClick={() => setNewCampModal(true)}>Create Campaign</Button>
+									<Button type='primary' icon={<PlusOutlined />} onClick={() => { setErrorBanner(''); setNewCampModal(true); }}>Create Campaign</Button>
 								</Empty>
 							) : (
 								<div className='hub-card-grid'>
@@ -355,11 +415,23 @@ export const SystemHubPage = (props: Props) => {
 				open={newCharModal}
 				onCancel={() => setNewCharModal(false)}
 				onOk={handleCreateUniversalCharacter}
+				confirmLoading={creatingChar}
 				okText='Create & Open Sheet'
 			>
 				<Space direction='vertical' style={{ width: '100%' }}>
-					<Input placeholder='Character Name' value={newCharName} onChange={e => setNewCharName(e.target.value)} />
-					<Input placeholder='Player Name' value={newCharPlayer} onChange={e => setNewCharPlayer(e.target.value)} />
+					<Input
+						placeholder='Character Name'
+						value={newCharName}
+						onChange={e => setNewCharName(e.target.value)}
+						onPressEnter={handleCreateUniversalCharacter}
+						autoFocus
+					/>
+					<Input
+						placeholder='Player Name'
+						value={newCharPlayer}
+						onChange={e => setNewCharPlayer(e.target.value)}
+						onPressEnter={handleCreateUniversalCharacter}
+					/>
 				</Space>
 			</Modal>
 
@@ -368,10 +440,17 @@ export const SystemHubPage = (props: Props) => {
 				open={newCampModal}
 				onCancel={() => setNewCampModal(false)}
 				onOk={handleCreateCampaign}
+				confirmLoading={creatingCamp}
 				okText='Create Campaign'
 			>
 				<Space direction='vertical' style={{ width: '100%' }}>
-					<Input placeholder='Campaign Name' value={newCampName} onChange={e => setNewCampName(e.target.value)} />
+					<Input
+						placeholder='Campaign Name'
+						value={newCampName}
+						onChange={e => setNewCampName(e.target.value)}
+						onPressEnter={handleCreateCampaign}
+						autoFocus
+					/>
 					<Input.TextArea rows={3} placeholder='Pitch / Notes' value={newCampDesc} onChange={e => setNewCampDesc(e.target.value)} />
 				</Space>
 			</Modal>

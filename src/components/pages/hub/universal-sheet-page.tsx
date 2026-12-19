@@ -1,5 +1,5 @@
 import { ArrowLeftOutlined, DeleteOutlined, SaveOutlined, ThunderboltOutlined } from '@ant-design/icons';
-import { Button, Card, Col, Input, InputNumber, Row, Space, Spin, Tag, Typography, message } from 'antd';
+import { Alert, Button, Card, Col, Input, InputNumber, Row, Space, Spin, Tag, Typography, message } from 'antd';
 import { buildDefaultUniversalSheet, getSystemDef } from '../../../models/hub-systems.ts';
 import { HubApi, HubCharacter } from '../../../utils/hub-api.ts';
 import { AppFooter } from '../../panels/app-footer/app-footer.tsx';
@@ -22,6 +22,8 @@ export const UniversalSheetPage = (props: Props) => {
 	const navigate = useNavigate();
 	const [ loading, setLoading ] = useState(true);
 	const [ saving, setSaving ] = useState(false);
+	const [ errorBanner, setErrorBanner ] = useState('');
+	const [ savedNotice, setSavedNotice ] = useState('');
 	const [ char, setChar ] = useState<HubCharacter | null>(null);
 	const [ name, setName ] = useState('');
 	const [ playerName, setPlayerName ] = useState('');
@@ -36,27 +38,34 @@ export const UniversalSheetPage = (props: Props) => {
 	useEffect(() => {
 		if (!campaignId || !charId) return;
 		setLoading(true);
-		HubApi.listCharacters(campaignId).then(list => {
-			const found = list.find(c => c.id === charId) || null;
-			if (found) {
-				setChar(found);
-				setName(found.name);
-				setPlayerName(found.player_name || '');
-				const def = buildDefaultUniversalSheet(found.system_id);
-				const sj = found.sheet_json || {};
-				setIdentity({ ...(def.identity as Record<string, number | string>), ...((sj.identity as Record<string, number | string>) || {}) });
-				setStats({ ...(def.stats as Record<string, number | string>), ...((sj.stats as Record<string, number | string>) || {}) });
-				setResources({ ...(def.resources as Record<string, number | string>), ...((sj.resources as Record<string, number | string>) || {}) });
-				setSkillsText(String(sj.skills_and_abilities || ''));
-				setEquipmentText(String(sj.equipment || ''));
-				setNotesText(String(sj.notes || ''));
-			}
-		}).finally(() => setLoading(false));
+		setErrorBanner('');
+		HubApi.ensureLanSession()
+			.then(() => HubApi.listCharacters(campaignId))
+			.then(list => {
+				const found = list.find(c => c.id === charId) || null;
+				if (found) {
+					setChar(found);
+					setName(found.name);
+					setPlayerName(found.player_name || '');
+					const def = buildDefaultUniversalSheet(found.system_id);
+					const sj = found.sheet_json || {};
+					setIdentity({ ...(def.identity as Record<string, number | string>), ...((sj.identity as Record<string, number | string>) || {}) });
+					setStats({ ...(def.stats as Record<string, number | string>), ...((sj.stats as Record<string, number | string>) || {}) });
+					setResources({ ...(def.resources as Record<string, number | string>), ...((sj.resources as Record<string, number | string>) || {}) });
+					setSkillsText(String(sj.skills_and_abilities || ''));
+					setEquipmentText(String(sj.equipment || ''));
+					setNotesText(String(sj.notes || ''));
+				}
+			})
+			.catch(e => setErrorBanner(`Could not load character: ${String(e)}`))
+			.finally(() => setLoading(false));
 	}, [ campaignId, charId ]);
 
 	const handleSave = async () => {
 		if (!campaignId || !charId || !char) return;
 		setSaving(true);
+		setErrorBanner('');
+		setSavedNotice('');
 		try {
 			await HubApi.updateCharacter(campaignId, charId, {
 				name: name.trim() || char.name,
@@ -72,9 +81,12 @@ export const UniversalSheetPage = (props: Props) => {
 					notes: notesText
 				}
 			});
+			setSavedNotice('Saved to database');
 			message.success('Character saved to database.');
 		} catch (e) {
-			message.error(`Save failed: ${String(e)}`);
+			const msg = `Save failed: ${String(e)}`;
+			setErrorBanner(msg);
+			message.error(msg);
 		} finally {
 			setSaving(false);
 		}
@@ -83,23 +95,34 @@ export const UniversalSheetPage = (props: Props) => {
 	const handleQuickRoll = async () => {
 		if (!campaignId || !char) return;
 		const sysDef = getSystemDef(char.system_id);
+		setErrorBanner('');
 		try {
 			const res = await HubApi.submitRoll(campaignId, {
-				roller_name: name || char.name,
+				label: name || char.name,
+				character_id: char.id,
 				expression: sysDef.defaultRollExpr,
-				gm_secret: false
+				gm_only: false
 			});
 			setLastRoll(JSON.stringify(res.result_json || res));
 		} catch (e) {
-			message.error(`Roll failed: ${String(e)}`);
+			const msg = `Roll failed: ${String(e)}`;
+			setErrorBanner(msg);
+			message.error(msg);
 		}
 	};
 
 	const handleDelete = async () => {
 		if (!campaignId || !charId) return;
-		await HubApi.deleteCharacter(campaignId, charId);
-		message.info('Character deleted.');
-		navigate('/');
+		setErrorBanner('');
+		try {
+			await HubApi.deleteCharacter(campaignId, charId);
+			message.info('Character deleted.');
+			navigate('/');
+		} catch (e) {
+			const msg = `Delete failed: ${String(e)}`;
+			setErrorBanner(msg);
+			message.error(msg);
+		}
 	};
 
 	const sysDef = getSystemDef(char?.system_id || 'dnd-5e');
@@ -116,15 +139,17 @@ export const UniversalSheetPage = (props: Props) => {
 				</AppHeader>
 				<div className='system-hub-content'>
 					<div className='system-hub-inner'>
+						{errorBanner && <Alert type='error' showIcon closable message={errorBanner} onClose={() => setErrorBanner('')} />}
 						{loading ? <Spin /> : !char ? (
 							<Typography.Text>Character not found.</Typography.Text>
 						) : (
 							<>
 								<div className='system-banner' style={{ borderLeft: `4px solid ${sysDef.color}` }}>
 									<Space direction='vertical' size={4} style={{ flex: 1 }}>
-										<Space align='center'>
+										<Space align='center' wrap>
 											<Input value={name} onChange={e => setName(e.target.value)} style={{ fontSize: 18, fontWeight: 700, maxWidth: 320 }} />
 											<Tag color={sysDef.color}>{sysDef.name}</Tag>
+											{savedNotice && <Tag color='green'>{savedNotice}</Tag>}
 										</Space>
 										<Input addonBefore='Player' value={playerName} onChange={e => setPlayerName(e.target.value)} style={{ maxWidth: 260 }} size='small' />
 									</Space>
