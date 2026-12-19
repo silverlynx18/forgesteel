@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Forge Steel Party Readiness &amp; Encounter Telemetry Studio</title>
+<style>
+  :root {
+    --bg: #f4f1ea; --surface: #ffffff; --ink: #1e1c1a; --muted: #5f5a54;
+    --accent: #7a2e20; --stam: #1e8449; --rec: #2e86c1; --border: #dad2c5;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Georgia, serif; background: var(--bg); color: var(--ink); }
+  header { background: #231a17; color: #f8f3ec; padding: 20px 30px; border-bottom: 3px solid #c07a28; }
+  header h1 { margin: 0 0 4px; font-size: 24px; }
+  header p { margin: 0; font-family: system-ui, sans-serif; font-size: 13px; color: #d5c8bc; }
+  main { max-width: 1240px; margin: 0 auto; padding: 22px 30px 44px; }
+  .controls {
+    display: flex; flex-wrap: wrap; gap: 14px; align-items: end;
+    background: var(--surface); border: 1px solid var(--border); padding: 14px 16px; border-radius: 6px;
+    margin-bottom: 18px; font-family: system-ui, sans-serif;
+  }
+  .field label { display: block; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; margin-bottom: 4px; }
+  select { padding: 7px 10px; border: 1px solid var(--border); border-radius: 4px; font-size: 13px; }
+  .chk { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; padding-bottom: 7px; }
+  button, a.btn {
+    padding: 8px 13px; border-radius: 4px; font-family: system-ui, sans-serif; font-size: 13px;
+    font-weight: 600; cursor: pointer; text-decoration: none; border: 1px solid var(--accent);
+  }
+  button.primary { background: var(--accent); color: #fff; }
+  a.btn { background: #fff; color: var(--accent); }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 18px; }
+  .kpi { background: var(--surface); border: 1px solid var(--border); border-top: 3px solid var(--accent); padding: 12px 14px; border-radius: 6px; }
+  .kpi .lbl { font-family: system-ui, sans-serif; font-size: 11px; color: var(--muted); text-transform: uppercase; }
+  .kpi .val { font-size: 23px; font-weight: 700; margin-top: 4px; }
+  .kpi .sub { font-family: system-ui, sans-serif; font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 16px 18px; margin-bottom: 18px; }
+  .panel h2 { margin: 0 0 10px; font-size: 18px; }
+  table { width: 100%; border-collapse: collapse; font-family: system-ui, sans-serif; font-size: 13px; }
+  th, td { padding: 8px 9px; border-bottom: 1px solid var(--border); text-align: left; }
+  th { background: #ede6da; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 700; }
+  .b-READY { background: #d4efdf; color: #145a32; }
+  .b-WINDED { background: #fcf3cf; color: #7d6608; }
+  .b-CRITICAL { background: #fadbd8; color: #78281f; }
+  svg { width: 100%; height: auto; display: block; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Forge Steel Party Readiness &amp; Encounter Telemetry Studio</h1>
+  <p id="partyDesc">Live Draw Steel party stamina, recoveries, victories, and respite readiness telemetry.</p>
+</header>
+<main>
+  <section class="controls">
+    <div class="field">
+      <label for="ready">Readiness Filter</label>
+      <select id="ready">
+        <option value="ALL">All Tiers</option>
+        <option value="READY">READY</option>
+        <option value="WINDED">WINDED</option>
+        <option value="CRITICAL">CRITICAL</option>
+      </select>
+    </div>
+    <label class="chk"><input type="checkbox" id="ret" checked /> Include Retainers</label>
+    <button class="primary" id="runBtn" type="button">Refresh</button>
+    <a class="btn" id="csvLink" href="/api/party-roster/export.csv">Export CSV</a>
+  </section>
+
+  <section class="kpis">
+    <div class="kpi"><div class="lbl">Party Roster</div><div class="val" id="kMembers">--</div><div class="sub" id="kParty">--</div></div>
+    <div class="kpi"><div class="lbl">Mean Stamina</div><div class="val" id="kStam">--</div><div class="sub">Current / Max pool</div></div>
+    <div class="kpi"><div class="lbl">Mean Recoveries</div><div class="val" id="kRec">--</div><div class="sub" id="kRespite">--</div></div>
+    <div class="kpi"><div class="lbl">Total Victories</div><div class="val" id="kVic">--</div><div class="sub">Accumulated XP bank</div></div>
+  </section>
+
+  <section class="panel">
+    <h2>Stamina % vs. Recoveries % by Party Member</h2>
+    <svg id="chart" viewBox="0 0 960 220" role="img" aria-label="Party readiness bar chart"></svg>
+  </section>
+
+  <section class="panel">
+    <h2>Party Roster &amp; Readiness Ledger</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Role</th>
+          <th>Ancestry / Type</th>
+          <th>Class</th>
+          <th>Lvl</th>
+          <th>Stamina</th>
+          <th>Recoveries</th>
+          <th>Victories</th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </section>
+</main>
+<script>
+function buildQs() {
+  const p = new URLSearchParams();
+  p.set("include_retainers", document.getElementById("ret").checked ? "true" : "false");
+  p.set("readiness", document.getElementById("ready").value);
+  return p.toString();
+}
+
+function drawChart(members) {
+  const svg = document.getElementById("chart");
+  const padL = 52, padR = 20, padT = 24, padB = 34;
+  const w = 960 - padL - padR, h = 220 - padT - padB;
+  const step = w / Math.max(members.length, 1);
+  const bw = Math.min(34, step * 0.34);
+  let out = "";
+  for (let i = 0; i <= 4; i++) {
+    const y = padT + h - (h * i) / 4;
+    out += `<line x1="${padL}" y1="${y}" x2="${padL + w}" y2="${y}" stroke="#e6dfd3" />`;
+    out += `<text x="${padL - 8}" y="${y + 4}" text-anchor="end" font-size="11" fill="#5f5a54" font-family="system-ui">${i * 25}%</text>`;
+  }
+  members.forEach((m, idx) => {
+    const cx = padL + idx * step + step / 2;
+    const hs = (m.stamina_pct / 100) * h;
+    const hr = (m.recoveries_pct / 100) * h;
+    out += `<rect x="${cx - bw - 2}" y="${padT + h - hs}" width="${bw}" height="${hs}" fill="#1e8449" rx="2" />`;
+    out += `<rect x="${cx + 2}" y="${padT + h - hr}" width="${bw}" height="${hr}" fill="#2e86c1" rx="2" />`;
+    out += `<text x="${cx}" y="${padT + h + 16}" text-anchor="middle" font-size="11" fill="#1e1c1a" font-family="system-ui">${m.name}</text>`;
+  });
+  out += `<rect x="${padL}" y="4" width="10" height="10" fill="#1e8449" /><text x="${padL + 14}" y="13" font-size="11" font-family="system-ui">Stamina %</text>`;
+  out += `<rect x="${padL + 95}" y="4" width="10" height="10" fill="#2e86c1" /><text x="${padL + 109}" y="13" font-size="11" font-family="system-ui">Recoveries %</text>`;
+  svg.innerHTML = out;
+}
+
+async function loadRoster() {
+  const qs = buildQs();
+  document.getElementById("csvLink").href = "/api/party-roster/export.csv?" + qs;
+  const resp = await fetch("/api/party-roster?" + qs);
+  const d = await resp.json();
+  document.getElementById("partyDesc").textContent = d.party.description || d.party.name;
+  document.getElementById("kMembers").textContent = `${d.hero_count}H + ${d.retainer_count}R`;
+  document.getElementById("kParty").textContent = d.party.name;
+  document.getElementById("kStam").textContent = d.avg_stamina_pct.toFixed(1) + "%";
+  document.getElementById("kRec").textContent = d.avg_recoveries_pct.toFixed(1) + "%";
+  document.getElementById("kRespite").textContent = d.respite_recommended ? "Respite Recommended" : "Combat Ready";
+  document.getElementById("kVic").textContent = String(d.total_victories);
+  drawChart(d.members);
+  document.getElementById("tbody").innerHTML = d.members.map((m) => `
+    <tr>
+      <td><strong>${m.name}</strong></td>
+      <td>${m.role}</td>
+      <td>${m.ancestry_or_type}</td>
+      <td>${m.hero_class}</td>
+      <td>${m.level}</td>
+      <td>${m.stamina_current}/${m.stamina_max} (${m.stamina_pct}%)</td>
+      <td>${m.recoveries_current}/${m.recoveries_max} (${m.recoveries_pct}%)</td>
+      <td>${m.victories}</td>
+      <td><span class="badge b-${m.readiness}">${m.readiness}</span></td>
+    </tr>
+  `).join("");
+}
+
+document.getElementById("runBtn").addEventListener("click", loadRoster);
+document.getElementById("ready").addEventListener("change", loadRoster);
+document.getElementById("ret").addEventListener("change", loadRoster);
+loadRoster();
+</script>
+</body>
+</html>
