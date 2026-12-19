@@ -77,6 +77,9 @@ import { Terrain } from '../../models/terrain';
 import { TerrainModal } from '../modals/terrain/terrain-modal';
 import { Title } from '../../models/title';
 import { Utils } from '../../utils/utils';
+import { CampaignStudioPage } from '../pages/hub/campaign-studio-page.tsx';
+import { SystemHubPage } from '../pages/hub/system-hub-page.tsx';
+import { UniversalSheetPage } from '../pages/hub/universal-sheet-page.tsx';
 import { WelcomePage } from '../pages/welcome/welcome-page';
 import { BackendStorage } from '../../utils/backend-storage.ts';
 import localforage from 'localforage';
@@ -1583,7 +1586,45 @@ export const Main = (props: Props) => {
 						<Route
 							index={true}
 							element={
+								<SystemHubPage
+									heroes={heroes}
+									createHero={createHero}
+									showDirectory={showDirectoryPane}
+									highlightAbout={errors.length > 0}
+									showAbout={showAbout}
+									showRoll={showRoll}
+									showReference={showReference}
+								/>
+							}
+						/>
+						<Route
+							path='welcome'
+							element={
 								<WelcomePage
+									showDirectory={showDirectoryPane}
+									highlightAbout={errors.length > 0}
+									showAbout={showAbout}
+									showRoll={showRoll}
+									showReference={showReference}
+								/>
+							}
+						/>
+						<Route
+							path='sheet/:campaignId/:charId'
+							element={
+								<UniversalSheetPage
+									showDirectory={showDirectoryPane}
+									highlightAbout={errors.length > 0}
+									showAbout={showAbout}
+									showRoll={showRoll}
+									showReference={showReference}
+								/>
+							}
+						/>
+						<Route
+							path='campaign/:campaignId'
+							element={
+								<CampaignStudioPage
 									showDirectory={showDirectoryPane}
 									highlightAbout={errors.length > 0}
 									showAbout={showAbout}

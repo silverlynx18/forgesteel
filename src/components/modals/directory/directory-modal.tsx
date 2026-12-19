@@ -33,7 +33,9 @@ export const DirectoryModal = (props: Props) => {
 				}
 				content={
 					<div className='directory-modal'>
-						<div className='directory-header'>Heroes</div>
+						<div className='directory-header'>Multi-System Hub</div>
+						<div className='directory-btn' onClick={() => { navigation.goToWelcome(); props.onClose(); }}>All 7 Systems &amp; Campaigns</div>
+						<div className='directory-header'>Draw Steel Heroes</div>
 						{
 							folders.map(f =>
 								<div key={f} className='directory-btn' onClick={() => { navigation.goToHeroList(f); props.onClose(); }}>{f || 'Heroes'}</div>
