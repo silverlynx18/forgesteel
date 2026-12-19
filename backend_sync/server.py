@@ -902,6 +902,10 @@ app.include_router(forgesteel_bridge_router)
 # Mount Multi-System TTRPG Hub API Router (WP01-WP05)
 app.include_router(hub_router)
 
+# Mount Guided Character Builder Catalog API
+from builder_router import builder_router
+app.include_router(builder_router)
+
 # Mount built native Forge Steel React SPA assets at /assets (and /forgesteel/assets for legacy links)
 _DIST_DIR = Path(__file__).resolve().parent.parent / "dist"
 if _DIST_DIR.exists():

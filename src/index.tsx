@@ -65,7 +65,7 @@ BackendStorage.loadState().then(state => {
 	// #endregion
 
 	// #region Options
-	const options = state.options || FactoryLogic.createOptions();
+	const options = { ...FactoryLogic.createOptions(), ...(state.options || {}) };
 	OptionsUpdateLogic.updateOptions(options);
 	// #endregion
 

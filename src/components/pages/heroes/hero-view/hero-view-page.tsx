@@ -104,7 +104,36 @@ export const HeroViewPage = (props: Props) => {
 			setExportPopoverOpen(false);
 		};
 
+		const importedPdf = (hero as Hero & { _importedPdf?: { url: string; filename: string; isRetainer?: boolean } })._importedPdf;
+		const isPdfOnlyHero = Boolean(importedPdf && !hero.ancestry && !hero.class);
+
 		const getContent = () => {
+			if (isPdfOnlyHero && importedPdf && view !== 'notes') {
+				return (
+					<div style={{ display: 'flex', flexDirection: 'column', gap: 12, height: '100%', padding: '12px 16px' }}>
+						<div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, padding: '10px 14px', background: 'rgba(22, 119, 255, 0.08)', border: '1px solid rgba(22, 119, 255, 0.25)', borderRadius: 8 }}>
+							<div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+								<div style={{ fontWeight: 700, fontSize: 15 }}>
+									{hero.name} <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 600, padding: '2px 8px', borderRadius: 999, background: importedPdf.isRetainer ? '#722ed1' : '#1677ff', color: '#fff' }}>{importedPdf.isRetainer ? 'Retainer PDF' : 'PDF Character Sheet'}</span>
+								</div>
+								<div style={{ fontSize: 12, opacity: 0.78 }}>
+									Source file: <code>{importedPdf.filename}</code> — View the full PDF below, or click <strong>Edit</strong> above to build a native Forge Steel hero sheet.
+								</div>
+							</div>
+							<div style={{ display: 'flex', gap: 8 }}>
+								<Button href={importedPdf.url} target='_blank' rel='noreferrer'>Open PDF in New Tab</Button>
+								<Button type='primary' href={importedPdf.url} download={importedPdf.filename}>Download PDF</Button>
+							</div>
+						</div>
+						<iframe
+							src={importedPdf.url}
+							title={hero.name}
+							style={{ width: '100%', flex: '1 1 0', minHeight: '72vh', border: '1px solid #d9d9d9', borderRadius: 8, background: '#fff' }}
+						/>
+					</div>
+				);
+			}
+
 			switch (view) {
 				case 'modern':
 					return (

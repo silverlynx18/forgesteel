@@ -15,7 +15,9 @@ import re
 import uuid
 from typing import Any, Dict, List, Optional
 
+from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from database import get_db
@@ -24,6 +26,33 @@ from sqlalchemy.orm.attributes import flag_modified
 
 router = APIRouter(prefix="/api/forgesteel", tags=["ForgeSteel Bridge"])
 
+
+
+def _normalize_ability_usages(obj: Any) -> None:
+    """Recursively upgrade legacy Forge Steel ability usage 'Action' -> 'Main Action'."""
+    if isinstance(obj, dict):
+        t = obj.get("type")
+        if isinstance(t, dict) and t.get("usage") == "Action":
+            t["usage"] = "Main Action"
+        for v in obj.values():
+            if isinstance(v, (dict, list)):
+                _normalize_ability_usages(v)
+    elif isinstance(obj, list):
+        for item in obj:
+            if isinstance(item, (dict, list)):
+                _normalize_ability_usages(item)
+
+
+def _normalize_hero_payload(hero: Dict[str, Any]) -> Dict[str, Any]:
+    """Ensure settingIDs include core/orden and legacy ability usages are normalized."""
+    raw_ids = hero.get("settingIDs") or hero.get("sourcebookIDs") or []
+    cleaned = [s for s in raw_ids if isinstance(s, str) and s.strip()]
+    for req in ("core", "orden"):
+        if req not in cleaned:
+            cleaned.insert(0, req)
+    hero["settingIDs"] = cleaned
+    _normalize_ability_usages(hero)
+    return hero
 
 def _guid() -> str:
     return str(uuid.uuid4())
@@ -56,7 +85,7 @@ def _synthesize_forge_hero(char: CampaignCharacter) -> Dict[str, Any]:
         hero.setdefault("abilityCustomizations", [])
         if "state" not in hero or not isinstance(hero["state"], dict):
             hero["state"] = _default_hero_state()
-        return hero
+        return _normalize_hero_payload(hero)
 
     # Handle {"imported": true} stub or generic stub
     if sj == {"imported": True} or sj == {"imported": True, "raw_json": None} or (isinstance(sj, dict) and len(sj) == 1 and "imported" in sj):
@@ -73,7 +102,7 @@ def _synthesize_forge_hero(char: CampaignCharacter) -> Dict[str, Any]:
             hero["name"] = char.name
             hero["folder"] = char.campaign_id
             hero.setdefault("settingIDs", ["core", "orden"])
-            return hero
+            return _normalize_hero_payload(hero)
 
     # Extract display values
     ancestry_name = summary.get("ancestry") or (sj.get("ancestry") if isinstance(sj.get("ancestry"), str) else "") or ""
@@ -162,6 +191,13 @@ def _synthesize_forge_hero(char: CampaignCharacter) -> Dict[str, Any]:
     hero["_hub_summary_json"] = summary
     if stats:
         hero["_hub_stats"] = stats
+    imp_path = sj.get("imported_file_path") if isinstance(sj, dict) else None
+    if isinstance(imp_path, str) and imp_path.lower().endswith(".pdf") and Path(imp_path).exists():
+        hero["_importedPdf"] = {
+            "url": f"/api/forgesteel/hero/{char.id}/file",
+            "filename": sj.get("original_filename") or Path(imp_path).name,
+            "isRetainer": "retainer" in (char.name or "").lower(),
+        }
 
     return hero
 
@@ -412,3 +448,25 @@ def delete_forge_hero(character_id: str, db: Session = Depends(get_db)):
     char.updated_at = utcnow()
     db.commit()
     return {"status": "deleted", "character_id": character_id}
+
+
+@router.get("/hero/{character_id}/file")
+def get_forge_hero_file(character_id: str, db: Session = Depends(get_db)):
+    """Serve an imported PDF character sheet inline for PDF-only Draw Steel characters/retainers."""
+    char = db.query(CampaignCharacter).filter(
+        CampaignCharacter.id == character_id, CampaignCharacter.is_deleted == False
+    ).first()
+    if not char:
+        raise HTTPException(status_code=404, detail=f"Character '{character_id}' not found")
+    sj = char.sheet_json or {}
+    imp_path = sj.get("imported_file_path") if isinstance(sj, dict) else None
+    if not isinstance(imp_path, str) or not Path(imp_path).exists():
+        raise HTTPException(status_code=404, detail="No imported sheet file found for this character")
+    p = Path(imp_path).resolve()
+    fname = sj.get("original_filename") or p.name
+    media = "application/pdf" if p.suffix.lower() == ".pdf" else "application/octet-stream"
+    return FileResponse(
+        str(p),
+        media_type=media,
+        headers={"Content-Disposition": f'inline; filename="{fname}"'},
+    )

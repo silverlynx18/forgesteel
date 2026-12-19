@@ -215,6 +215,82 @@ async function apiJson<T>(url: string, init?: RequestInit, retried = false): Pro
 	return res.json() as Promise<T>;
 }
 
+
+export interface BuilderTalentNode {
+	key: string;
+	name: string;
+	cost: number;
+	description: string;
+	activation?: string;
+	ranked?: boolean;
+	directions?: Record<string, boolean>;
+}
+
+export interface BuilderOption {
+	key: string;
+	name: string;
+	description?: string;
+	sourcebook?: string;
+	// SW FFG species / career / spec fields
+	characteristics?: Record<string, number>;
+	wound_threshold?: number;
+	strain_threshold?: number;
+	starting_xp?: number;
+	special_abilities?: string[];
+	career_skills?: string[];
+	specializations?: string[];
+	talent_tree?: BuilderTalentNode[][];
+	kind?: string;
+	// D&D 5e / Shadowdark / Dolmenwood / SW D6 / Avatar fields
+	speed?: number;
+	size?: string;
+	ability_bonuses?: Record<string, number>;
+	traits?: string[];
+	hit_die?: number;
+	saving_throws?: string[];
+	proficiencies?: string[];
+	parent_class?: string;
+	principles?: string[];
+	demeanors?: string[];
+	starting_stats?: Record<string, number>;
+	starting_gear?: string[];
+	moves?: { name: string; description: string }[];
+	dice_pool?: Record<string, string>;
+}
+
+export interface BuilderSkill {
+	key: string;
+	name: string;
+	characteristic: string;
+	category?: string;
+	description?: string;
+}
+
+export interface BuilderItem {
+	id: string;
+	name: string;
+	category: string;
+	summary?: string;
+	sourcebook?: string;
+	stats?: Record<string, unknown>;
+}
+
+export interface BuilderCatalog {
+	system_id: string;
+	step_labels: {
+		primary: string;
+		secondary: string;
+		tertiary: string;
+		quaternary: string;
+	};
+	primaries: BuilderOption[];
+	secondaries: BuilderOption[];
+	tertiaries: BuilderOption[];
+	quaternaries: BuilderOption[];
+	skills: BuilderSkill[];
+	item_categories: { id: string; label: string }[];
+}
+
 export class HubApi {
 	static getAuthMe = () => apiJson<HubAuthMe>('/api/auth/me');
 
@@ -364,5 +440,18 @@ export class HubApi {
 			throw new Error(`Upload failed (${res.status}): ${detail}`);
 		}
 		return res.json();
+	};
+
+	static getBuilderCatalog = (systemId: string) =>
+		apiJson<BuilderCatalog>(`/api/builder/${encodeURIComponent(systemId)}/catalog`);
+
+	static searchBuilderItems = (systemId: string, kind: string, q = '', limit = 40) => {
+		const params = new URLSearchParams();
+		if (kind) params.set('kind', kind);
+		if (q) params.set('q', q);
+		params.set('limit', String(limit));
+		return apiJson<{ items: BuilderItem[]; total: number }>(
+			`/api/builder/${encodeURIComponent(systemId)}/items?${params.toString()}`
+		);
 	};
 }
